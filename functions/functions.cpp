@@ -55,29 +55,85 @@ void removeDuplicatesArray(int array[], int SIZE)
     }
 }
 
-int hideCells(int array[], int gridSIZE)
+void hideCells(int array[], int SIZE)
 {
-    int total = gridSIZE * gridSIZE;
-    int maxHide = randomNum(3) % (total - 3);
-    int parity = randomNum(1) % 2;   // 0 = even indices, 1 = odd indices
-    int placed = 0;
 
-    // starting everything at -1
+    // this function takes the size, squares it to get the total number of cells, initilizes the array to zero, (array being passed is same length as number of cells in grid.)
+    // then it randomly adds 1 at the place to be hidden, uses do while so that if already hidden it again chooses another one.
+    int total = SIZE * SIZE;
+    int maxHiddenCells = floor(pow(SIZE, 2) / 2);
+
+    // set everything to 0 first
     for (int i = 0; i < total; i++)
-        array[i] = -1;
+        array[i] = 0;
 
-    // started filling chosen even/odd blocks with random values
-    for (int i = parity; i < total && placed < maxHide; i += 2)
+    // place 1s at random, unique positions, not 100% random, but enough for this game.
+    while (maxHiddenCells--)
     {
-        array[i] = randomNum(1);
-        placed++;
+        int pos;
+        do {
+            pos = rand() % total;
+        } while (array[pos] == 1);   // pick again if already hidden
+
+
+        array[pos] = 1;
     }
-
-    removeDuplicatesArray(array, total);
-
-    return maxHide;
 }
 
+int sumCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE)
+{
+
+    // okay so what this function does is that it sums the boxes required, all the boxes which are required to be sum will have 1 in boxes array and their values stored in boxesvalue.
+    int sum = 0;
+    for (int i = 0; i < SIZE; i++)
+    {
+        if (Boxes[i] && !Hidden[i])
+        sum += BoxesValues[i];
+    }
 
 
+    return sum;
+}
 
+int mulitplyCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE)
+{
+
+    // okay so what this function does is that it multiplies the boxes required, all the boxes which are required to be multipled will have 1 in boxes array and their values stored in boxesvalue.
+    int multiplied = 1;
+    for (int i = 0; i < SIZE; i++)
+    {
+        if (Boxes[i] && !Hidden[i])
+        multiplied += BoxesValues[i];
+    }
+
+
+    return multiplied;
+}
+
+int divisionCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE)
+{
+
+    // this divides the value of two boxes which are needed to be divide.
+    int answer = 0;
+    bool first = true;   // true until we find the first selected box
+
+    for (int i = 0; i < SIZE; i++)
+    {
+        if (Boxes[i] && !Hidden[i])
+        {
+            if (first)
+            {
+                answer = BoxesValues[i];   // first selected box is the dividend
+                first = false;
+            }
+            else
+            {
+                if (BoxesValues[i] == 0)
+                    return -67;              // returns error code -67 if the divisor is zero.
+                answer = answer / BoxesValues[i];
+            }
+        }
+    }
+
+    return answer;
+}

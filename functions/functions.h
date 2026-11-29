@@ -5,5 +5,7 @@ using namespace std;
 
 int randomNum(int suggestedLength);
 int gridDimensions(string difficulty);
-int hideCells(int array[], int gridSIZE);
-void removeDuplicatesArray(int array[], int SIZE);
+void hideCells(int array[], int SIZE);
+int sumCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE);
+int mulitplyCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE);
+int divisionCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE);
