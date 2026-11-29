@@ -5,6 +5,8 @@
 #include <cmath>
 using namespace std;
 
+// My game will only deal with integers so that it's easier for players to play, therefore, only integer logic is used.
+
 int randomNum(int Length)
 {
 
@@ -85,7 +87,7 @@ int sumCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE)
 
     // okay so what this function does is that it sums the boxes required, all the boxes which are required to be sum will have 1 in boxes array and their values stored in boxesvalue.
     int sum = 0;
-    for (int i = 0; i < SIZE; i++)
+    for (int i = 0; i < SIZE*SIZE; i++)
     {
         if (Boxes[i] && !Hidden[i])
         sum += BoxesValues[i];
@@ -100,7 +102,7 @@ int mulitplyCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE)
 
     // okay so what this function does is that it multiplies the boxes required, all the boxes which are required to be multipled will have 1 in boxes array and their values stored in boxesvalue.
     int multiplied = 1;
-    for (int i = 0; i < SIZE; i++)
+    for (int i = 0; i < SIZE*SIZE; i++)
     {
         if (Boxes[i] && !Hidden[i])
         multiplied += BoxesValues[i];
@@ -113,11 +115,11 @@ int mulitplyCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE)
 int divisionCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE)
 {
 
-    // this divides the value of two boxes which are needed to be divide.
+    // this divides the value of two boxes which are needed to be divide, doesn't do more than 2, to make game simplier and easy to play, otherwise, the answer could be in points which might be highy inconvenient.
     int answer = 0;
     bool first = true;   // true until we find the first selected box
 
-    for (int i = 0; i < SIZE; i++)
+    for (int i = 0; i < SIZE*SIZE; i++)
     {
         if (Boxes[i] && !Hidden[i])
         {
@@ -136,4 +138,126 @@ int divisionCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE)
     }
 
     return answer;
+}
+
+int isAPCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE)
+{
+    // is AP
+    int commonDifference = 0, value1, value2;;
+    bool first = true;
+    bool second = true;
+    for (int i = 0; i < SIZE*SIZE; i++)
+    {
+        if (first && Boxes[i] && !Hidden[i])
+        {
+            value1 = BoxesValues[i];
+            first = false;
+        }
+        else if (second && Boxes[i] && !Hidden[i])
+        {
+            value2 = BoxesValues[i];
+            commonDifference = (value2 - value1);
+            second = false;
+        }
+        else if(Boxes[i] && !Hidden[i])
+        {
+            if (value2 + commonDifference == BoxesValues[i])
+            {
+                value2 = BoxesValues[i];
+            }
+            else
+            {
+                return 0; // Not an AP
+            }
+        }
+
+
+    }
+
+    return 1;
+}
+
+int isGPCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE)
+{
+    // is GP
+    int commonRatio = 0, value1, value2;;
+    bool first = true;
+    bool second = true;
+    for (int i = 0; i < SIZE*SIZE; i++)
+    {
+        if (first && Boxes[i] && !Hidden[i])
+        {
+            value1 = BoxesValues[i];
+            if (!value1)
+                return 0;
+            first = false;
+        }
+        else if (second && Boxes[i] && !Hidden[i])
+        {
+            value2 = BoxesValues[i];
+           if (!value2 || value2 % value1 != 0)
+                return 0;                 // zero or non-integer ratio
+            commonRatio = (value2 / value1);
+            second = false;
+        }
+        else if(Boxes[i] && !Hidden[i])
+        {
+            if (value2 * commonRatio == BoxesValues[i])
+            {
+                value2 = BoxesValues[i];
+            }
+            else
+            {
+                return 0; // Not an GP
+            }
+        }
+
+
+    }
+
+    return 1;
+}
+
+int isHPCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE)
+{
+    // is HP
+    int value1 = 0, value2 = 0;
+    bool first = true;
+    bool second = true;
+    for (int i = 0; i < SIZE*SIZE; i++)
+    {
+        if (first && Boxes[i] && !Hidden[i])
+        {
+            value1 = BoxesValues[i];
+            if (!value1)
+                return 0;
+            first = false;
+        }
+        else if (second && Boxes[i] && !Hidden[i])
+        {
+            value2 = BoxesValues[i];
+            if (!value2)
+                return 0;
+            second = false;
+        }
+        else if(Boxes[i] && !Hidden[i])
+        {
+            int value3 = BoxesValues[i];
+            if (!value3)
+                return 0;
+
+            // 1/value1, 1/value2, 1/value3 must be an AP
+            if (2 * value1 * value3 == value2 * (value1 + value3))
+            {
+                value1 = value2;
+                value2 = value3;
+            }
+            else
+            {
+                return 0; // Not an HP
+            }
+        }
+    }
+
+    return 1;
 }
