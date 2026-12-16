@@ -1,21 +1,11 @@
 #include <iostream>
-#include "functions/functions.h"
-#include <cmath>
+#include <string>
 #include <raylib.h>
+#include "functions/functions.h" // puzzle logic
+#include "functions/gui.h"       // drawing + input
 using namespace std;
 
-Color stoneOuterColor = {252, 250, 245, 255};
-Color rectanglesColor = {96, 165, 250, 255};
-Color hoverColor = {59, 130, 246, 255}; // Slightly deeper blue on hover
-Color borderColor = {45, 49, 56, 60};   // Subtle dark border
-Color textColor = {30, 34, 40, 255};    // High-contrast charcoal text
-
-struct Scores
-{
-    int MaxScore;
-    int TotalScores[10];
-    string Difficulty[11]; // at index 0 would be the difficulty of max score
-};
+// Data
 
 // Different screens of the game
 enum GameScreen
@@ -28,356 +18,272 @@ enum GameScreen
     GAME_SCREEN
 };
 
-int main()
+// The buttons of the main menu, in the order they are shown
+enum MenuItem
 {
-    const int height = 800;
-    const int width = 800;
+    ITEM_PLAY,
+    ITEM_DIFFICULTY,
+    ITEM_SCORE_HISTORY,
+    ITEM_HIGHEST_SCORE,
+    ITEM_ABOUT
+};
 
-    InitWindow(width, height, "Cipher Game, Instigate the nerves of minds.");
-    SetTargetFPS(60);
+struct Difficulty
+{
+    string label; // what the player sees
+    string key;   // what generateLevel() understands
+};
 
-    Texture2D bgTexture = LoadTexture("resources/background.png");
+const string menuItems[5] = {"Play", "Difficulty", "Score History", "Highest Score Yet", "About"};
 
-    bool gameStarted = false;
+const Difficulty difficulties[3] = {
+    {"Simple", "simple"},
+    {"Intermediate", "moderate"},
+    {"Hard", "hardcore"},
+};
 
-    // the puzzle currently being played (filled by generateLevel)
-    Level level = {};
+// Everything the game needs to remember between frames
+struct Game
+{
+    GameScreen screen = MAIN_MENU;
+    int selectedDifficulty = -1; // index into difficulties, -1 = not chosen yet
+    string statusMessage;        // red message under the main menu
+    Level level = {};            // the puzzle currently being played
+    Texture2D background = {};
+};
 
-    // string difficulty = "simple";
+// Where the buttons are
 
-    // Menu configuration
-    const char *menuItems[5] = {
-        "Play",
-        "Difficulty",
-        "Score History",
-        "Highest Score Yet",
-        "About"};
+const float BOX_W = 260.0;
+const float BOX_H = 55.0;
+const float BOX_SPACING = 20.0;
+const float BOX_X = (SCREEN_W - BOX_W) / 2.0;
 
-    const char *difficultyItems[3] = {
-        "Simple",
-        "Intermediate",
-        "Hard"};
-    const char *difficultyKeys[3] = {
-        "simple",
-        "moderate",
-        "hardcore"};
+Rectangle menuButton(int i)       { return {BOX_X, 230.0f + i * (BOX_H + BOX_SPACING), BOX_W, BOX_H}; }
+Rectangle difficultyButton(int i) { return {BOX_X, 300.0f + i * (BOX_H + BOX_SPACING), BOX_W, BOX_H}; }
 
-    Rectangle menuBoxes[5];
-    Rectangle difficultyBoxes[3];
-    Rectangle backBox;
-    Rectangle backBoxMenu;
-    Rectangle backBoxGame;
-    Rectangle hintBox;
-    Rectangle newBox;
+// On the game screen the buttons sit in one row under the puzzle
+const Rectangle hintButton = {340.0, 722.0, 160.0, 50.0};
+const Rectangle newButton = {520.0, 722.0, 180.0, 50.0};
 
-    float boxWidth = 260.0;
-    float boxHeight = 55.0;
-    float spacing = 20.0;
-    float startX = (width - boxWidth) / 2.0;
-    float startY = 230.0;
+Rectangle backButton(GameScreen screen)
+{
+    if (screen == GAME_SCREEN)
+        return {100.0, 722.0, 220.0, 50.0};
+    return {BOX_X, 600.0, BOX_W, BOX_H};
+}
 
+// Update: react to clicks and keys (one function per screen)
+
+void startGame(Game &game)
+{
+    if (game.selectedDifficulty == -1)
+    {
+        game.statusMessage = "Please select a difficulty first!";
+    }
+    else if (game.selectedDifficulty == 2)
+    {
+        game.statusMessage = "Hard level is coming soon! Try Simple or Intermediate.";
+    }
+    else
+    {
+        // builds a fresh puzzle for the chosen difficulty
+        generateLevel(game.level, difficulties[game.selectedDifficulty].key);
+
+        while (GetCharPressed() > 0)
+        {
+        } // throw away keys pressed before the game started
+
+        game.screen = GAME_SCREEN;
+        game.statusMessage = "";
+    }
+}
+
+void updateMainMenu(Game &game)
+{
     for (int i = 0; i < 5; i++)
     {
-        menuBoxes[i] = {
-            startX,
-            startY + i * (boxHeight + spacing),
-            boxWidth,
-            boxHeight};
+        if (!isClicked(menuButton(i)))
+            continue;
+
+        cout << "Clicked: " << menuItems[i] << endl;
+
+        switch (i)
+        {
+        case ITEM_PLAY:
+            startGame(game);
+            break;
+        case ITEM_DIFFICULTY:
+            game.screen = DIFFICULTY_MENU;
+            game.statusMessage = "";
+            break;
+        case ITEM_SCORE_HISTORY:
+            game.screen = SCORE_HISTORY;
+            break;
+        case ITEM_HIGHEST_SCORE:
+            game.screen = HIGHEST_SCORE;
+            break;
+        case ITEM_ABOUT:
+            game.screen = ABOUT;
+            break;
+        }
     }
+}
 
-    // Difficulty menu configuration
-
+void updateDifficultyMenu(Game &game)
+{
     for (int i = 0; i < 3; i++)
     {
-        difficultyBoxes[i] = {
-            startX,
-            300.0f + i * (boxHeight + spacing),
-            boxWidth,
-            boxHeight};
+        if (isClicked(difficultyButton(i)))
+        {
+            game.selectedDifficulty = i;
+            cout << "Selected Difficulty: " << difficulties[i].label << endl;
+        }
+    }
+}
+
+void updateGameScreen(Game &game)
+{
+    Level &level = game.level;
+
+    updateLevelInput(level); // typing, arrow keys, clicking boxes
+
+    if (isClicked(hintButton) || IsKeyPressed(KEY_H))
+        useHint(level);
+    else if (isClicked(newButton) || IsKeyPressed(KEY_N))
+        generateLevel(level, difficulties[game.selectedDifficulty].key);
+}
+
+void update(Game &game)
+{
+    switch (game.screen)
+    {
+    case MAIN_MENU:       updateMainMenu(game);       break;
+    case DIFFICULTY_MENU: updateDifficultyMenu(game); break;
+    case GAME_SCREEN:     updateGameScreen(game);     break;
+    default:              break; // the info screens only have a back button
     }
 
-    backBoxMenu = {startX, 600.0f, boxWidth, boxHeight};
+    // the back button is on every screen except the main menu
+    // (on the game screen, Hint / New Puzzle take priority if they were just clicked)
+    if (game.screen != MAIN_MENU && isClicked(backButton(game.screen)))
+        game.screen = MAIN_MENU;
+}
 
-    // On the game screen the buttons sit in one row under the puzzle
-    backBoxGame = {100.0f, 722.0f, 220.0f, 50.0f};
-    hintBox = {340.0f, 722.0f, 160.0f, 50.0f};
-    newBox = {520.0f, 722.0f, 180.0f, 50.0f};
+// Draw: one function per screen
 
-    // current screen and chosen difficulty
+void drawBackground(const Game &game)
+{
+    ClearBackground(Theme::background);
 
-    GameScreen currentScreen = MAIN_MENU;
-    int selectedDifficulty = -1;
+    if (game.background.id != 0)
+    {
+        DrawTexturePro(game.background,
+                       {0, 0, (float)game.background.width, (float)game.background.height},
+                       {0, 0, (float)SCREEN_W, (float)SCREEN_H},
+                       {0, 0}, 0.0, WHITE);
+    }
+}
 
-    const char *statusMessage = "";
+void drawMainMenu(const Game &game)
+{
+    drawTitle("Cipher GAME", 44, 140);
+
+    for (int i = 0; i < 5; i++)
+        drawButton(menuButton(i), menuItems[i], 22);
+
+    drawCenteredText(game.statusMessage, 700, 16, RED);
+}
+
+void drawDifficultyMenu(const Game &game)
+{
+    drawTitle("Select Difficulty", 40, 180);
+
+    for (int i = 0; i < 3; i++)
+        drawButton(difficultyButton(i), difficulties[i].label, 22, game.selectedDifficulty == i);
+
+    if (game.selectedDifficulty != -1)
+    {
+        drawCenteredText("Difficulty Selected:", 555, 20, Theme::text);
+        drawCenteredText(difficulties[game.selectedDifficulty].label, 580, 20, Theme::text);
+    }
+}
+
+// Score history, highest score and about all look the same: a title and two lines
+void drawInfoScreen(const string &title, const string &line1, const string &line2)
+{
+    drawCenteredText(title, 180, 40, Theme::text);
+    drawCenteredText(line1, 350, 20, Theme::text);
+    drawCenteredText(line2, 400, 20, Theme::text);
+}
+
+void drawGameScreen(const Game &game)
+{
+    const Level &level = game.level;
+
+    drawTitle("Cipher Game", 36, 20);
+
+    string subtitle = difficulties[game.selectedDifficulty].label + "  |  " +
+                      to_string(level.size) + " x " + to_string(level.size) + " grid";
+    drawCenteredText(subtitle, 62, 18, {71, 85, 105, 255});
+
+    drawLevel(level);
+
+    bool hintUsable = (level.hintsLeft > 0 && !level.solved);
+    drawButton(hintButton, TextFormat("Hint (%d)", level.hintsLeft), 20, false, hintUsable);
+    drawButton(newButton, "New Puzzle", 20, level.solved);
+}
+
+void draw(const Game &game)
+{
+    drawBackground(game);
+
+    switch (game.screen)
+    {
+    case MAIN_MENU:
+        drawMainMenu(game);
+        break;
+    case DIFFICULTY_MENU:
+        drawDifficultyMenu(game);
+        break;
+    case SCORE_HISTORY: // (not finished yet)
+        drawInfoScreen("Score History", "Your previous scores will appear here.", "No scores recorded yet.");
+        break;
+    case HIGHEST_SCORE:
+        drawInfoScreen("Highest Score Yet", "Your highest score will appear here.", "No high score recorded yet.");
+        break;
+    case ABOUT:
+        drawInfoScreen("About Cipher Game", "Welcome to Cipher Game!",
+                       "I developed it for my FoCP Project, and it's still in progress.");
+        break;
+    case GAME_SCREEN:
+        drawGameScreen(game);
+        break;
+    }
+
+    if (game.screen != MAIN_MENU)
+        drawButton(backButton(game.screen), "Back to Main Menu", 18);
+}
+
+
+int main()
+{
+    InitWindow(SCREEN_W, SCREEN_H, "Cipher Game, Instigate the nerves of minds.");
+    SetTargetFPS(60);
+
+    Game game;
+    game.background = LoadTexture("resources/background.png");
 
     while (!WindowShouldClose())
     {
-        Vector2 mousePos = GetMousePosition();
-
-        backBox = (currentScreen == GAME_SCREEN) ? backBoxGame : backBoxMenu;
-
-        // Handle clicks
-
-        if (currentScreen == MAIN_MENU)
-        {
-            for (int i = 0; i < 5; i++)
-            {
-                if (CheckCollisionPointRec(mousePos, menuBoxes[i]) &&
-                    IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-                {
-                    cout << "Clicked: " << menuItems[i] << endl;
-
-                    switch (i)
-                    {
-                    case 0:
-                        if (selectedDifficulty == -1)
-                        {
-                            statusMessage = "Please select a difficulty first!";
-                        }
-                        else if (selectedDifficulty == 2)
-                        {
-                            statusMessage = "Hard level is coming soon! Try Simple or Intermediate.";
-                        }
-                        else
-                        {
-                            // builds a fresh puzzle for the chosen difficulty
-                            generateLevel(level, difficultyKeys[selectedDifficulty]);
-
-                            while (GetCharPressed() > 0)
-                            {
-                            } // throw away keys pressed before the game started
-
-                            currentScreen = GAME_SCREEN;
-                            statusMessage = "";
-                        }
-                        break;
-
-                    case 1:
-                        currentScreen = DIFFICULTY_MENU;
-                        statusMessage = "";
-                        break;
-
-                    case 2:
-                        currentScreen = SCORE_HISTORY;
-                        break;
-
-                    case 3:
-                        currentScreen = HIGHEST_SCORE;
-                        break;
-
-                    case 4:
-                        currentScreen = ABOUT;
-                        break;
-                    }
-                }
-            }
-        }
-
-        // difficulty selection
-
-        else if (currentScreen == DIFFICULTY_MENU)
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                if (CheckCollisionPointRec(mousePos, difficultyBoxes[i]) &&
-                    IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-                {
-                    selectedDifficulty = i;
-
-                    cout << "Selected Difficulty: "
-                         << difficultyItems[i] << endl;
-                }
-            }
-
-            if (CheckCollisionPointRec(mousePos, backBox) &&
-                IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-            {
-                currentScreen = MAIN_MENU;
-            }
-        }
-
-        // the puzzle itself
-
-        else if (currentScreen == GAME_SCREEN)
-        {
-            updateLevelInput(level, mousePos);
-
-            bool hintClicked = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, hintBox);
-            bool newClicked = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, newBox);
-
-            if (hintClicked || IsKeyPressed(KEY_H))
-            {
-                useHint(level);
-            }
-            else if (newClicked || IsKeyPressed(KEY_N))
-            {
-                generateLevel(level, difficultyKeys[selectedDifficulty]);
-            }
-            else if (CheckCollisionPointRec(mousePos, backBox) &&
-                     IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-            {
-                currentScreen = MAIN_MENU;
-            }
-        }
-
-        // back button
-
-        else
-        {
-            if (CheckCollisionPointRec(mousePos, backBox) &&
-                IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-            {
-                currentScreen = MAIN_MENU;
-            }
-        }
+        update(game);
 
         BeginDrawing();
-
-        ClearBackground(stoneOuterColor);
-
-        if (bgTexture.id != 0)
-        {
-            DrawTexturePro(
-                bgTexture,
-                {0, 0, (float)bgTexture.width, (float)bgTexture.height},
-                {0, 0, (float)width, (float)height},
-                {0, 0},
-                0.0,
-                WHITE);
-        }
-
-        // main menu
-
-        if (currentScreen == MAIN_MENU)
-        {
-            // title page
-
-            drawTitleText("Cipher GAME", 44, 140);
-
-            // menu boxes drawn
-
-            for (int i = 0; i < 5; i++)
-            {
-                bool isHovered = CheckCollisionPointRec(mousePos, menuBoxes[i]);
-                drawPremiumButton(menuBoxes[i], menuItems[i], 22, isHovered, false);
-            }
-
-            if (statusMessage[0] != '\0')
-            {
-                int messageWidth = MeasureText(statusMessage, 16);
-
-                DrawText(statusMessage,
-                         (width - messageWidth) / 2,
-                         700, 16, RED);
-            }
-        }
-
-        // difficulty menu
-
-        else if (currentScreen == DIFFICULTY_MENU)
-        {
-            drawTitleText("Select Difficulty", 40, 180);
-
-            for (int i = 0; i < 3; i++)
-            {
-                bool isHovered = CheckCollisionPointRec(mousePos, difficultyBoxes[i]);
-                drawPremiumButton(difficultyBoxes[i], difficultyItems[i], 22, isHovered, selectedDifficulty == i);
-            }
-
-            if (selectedDifficulty != -1)
-            {
-                const char *selectedText = "Difficulty Selected:";
-                int selectedWidth = MeasureText(selectedText, 20);
-                int nameWidth = MeasureText(difficultyItems[selectedDifficulty], 20);
-
-                DrawText(selectedText, (width - selectedWidth) / 2, 555, 20, textColor);
-                DrawText(difficultyItems[selectedDifficulty],
-                         (width - nameWidth) / 2, 580, 20, textColor);
-            }
-        }
-
-        // score history (not works perfoectly yet)
-
-        else if (currentScreen == SCORE_HISTORY)
-        {
-            const char *title = "Score History";
-            int titleWidth = MeasureText(title, 40);
-
-            DrawText(title, (width - titleWidth) / 2,
-                     180, 40, textColor);
-
-            DrawText("Your previous scores will appear here.",
-                     175, 350, 20, textColor);
-
-            DrawText("No scores recorded yet.",
-                     260, 400, 20, textColor);
-        }
-
-        // max score till date
-
-        else if (currentScreen == HIGHEST_SCORE)
-        {
-            const char *title = "Highest Score Yet";
-            int titleWidth = MeasureText(title, 40);
-
-            DrawText(title, (width - titleWidth) / 2,
-                     180, 40, textColor);
-
-            DrawText("Your highest score will appear here.",
-                     180, 350, 20, textColor);
-
-            DrawText("No high score recorded yet.",
-                     250, 400, 20, textColor);
-        }
-
-        // Aabout tab
-
-        else if (currentScreen == ABOUT)
-        {
-            const char *title = "About Cipher Game";
-            int titleWidth = MeasureText(title, 40);
-
-            DrawText(title, (width - titleWidth) / 2,
-                     180, 40, textColor);
-
-            DrawText("Welcome to Cipher Game!",
-                     270, 320, 22, textColor);
-
-            DrawText("I developed it for my FoCP Project, and it's still in progress.",
-                     200, 480, 18, textColor);
-        }
-
-        else if (currentScreen == GAME_SCREEN)
-        {
-            drawTitleText("Cipher Game", 36, 20);
-
-            const char *subtitle = TextFormat("%s  |  %d x %d grid",
-                                              difficultyItems[selectedDifficulty], level.size, level.size);
-            int subtitleWidth = MeasureText(subtitle, 18);
-            DrawText(subtitle, (width - subtitleWidth) / 2, 62, 18, {71, 85, 105, 255});
-
-            drawLevel(level, mousePos);
-
-            bool hintUsable = (level.hintsLeft > 0 && !level.solved);
-
-            drawPremiumButton(hintBox, TextFormat("Hint (%d)", level.hintsLeft), 20,
-                              CheckCollisionPointRec(mousePos, hintBox), false, hintUsable);
-            drawPremiumButton(newBox, "New Puzzle", 20,
-                              CheckCollisionPointRec(mousePos, newBox), level.solved);
-        }
-
-        // back button for submenu
-
-        if (currentScreen != MAIN_MENU)
-        {
-            bool isHovered = CheckCollisionPointRec(mousePos, backBox);
-
-            drawPremiumButton(backBox, "Back to Main Menu", 18, isHovered, false);
-        }
-
+        draw(game);
         EndDrawing();
     }
 
+    UnloadTexture(game.background);
     CloseWindow();
     return 0;
 }

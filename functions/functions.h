@@ -1,10 +1,9 @@
 #pragma once
 
 #include <string>
-#include <raylib.h>
+
 
 using namespace std;
-
 
 // Level data (used by simple & intermediate levels)
 
@@ -21,35 +20,36 @@ enum ConditionType
     COND_DIVISION,
     COND_SUBTRACTION,
     COND_AP, // these 3 are for intermediate level
-    COND_GP, 
-    COND_HP  
+    COND_GP,
+    COND_HP
 };
 
 struct LineClue
 {
-    int type;            // one of ConditionType
-    int target;          // value the answer must equal not used for ap,hp,gp as their functions only return true/false
-    int mask[MAX_CELLS]; // 1 for every cell that takes part in this condition
+    ConditionType type = COND_NONE;
+    int target = 0;    // value the answer must equal, not used for ap,hp,gp as their functions only return true/false
+    int mask[MAX_GRID][MAX_GRID]; // 1 for every cell that takes part in this condition
 };
 
 struct Level
 {
-    int size;                 // grid is size x size, square
-    int solution[MAX_CELLS];  // the full, correct grid
-    int hidden[MAX_CELLS];    // 1 = player has to fill this box
-    int entered[MAX_CELLS];   // what the player typed (-1 = still empty)
-    int hinted[MAX_CELLS];    // 1 = box was revealed with a hint
-    int noHidden[MAX_CELLS];  // all zeros, lets us run the condition functions on a fully visible grid
-    LineClue clues[MAX_CLUES]; // 0..size-1 are rows, size..2*size-1 are columns
+    int size;
+    int solution[MAX_GRID][MAX_GRID];
+    int entered[MAX_GRID][MAX_GRID];
+    int hidden[MAX_GRID][MAX_GRID];
+    int hinted[MAX_GRID][MAX_GRID];
+    int noHidden[MAX_GRID][MAX_GRID];
+    LineClue clues[2 * MAX_GRID];
+    int selectedRow;                     // -1 when nothing is selected
+    int selectedCol;                     // replaces the old flat `selected`
     int hintsLeft;
-    int selected;             // currently selected box (-1 = none)
     bool solved;
 };
 
 // no generator
 
 int randomNum(int suggestedLength);
-int gridDimensions(string difficulty);
+int gridDimensions(const string &difficulty);
 void hideCells(int array[], int SIZE);
 int sumCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE);
 int mulitplyCondition(int Boxes[], int BoxesValues[], int Hidden[], int SIZE);
@@ -63,18 +63,12 @@ int modOfNegativeNumbers(int number, int modulo);
 
 //level logic
 
-void generateLevel(Level &level, string difficulty); // "simple" or "moderate" (Intermediate)
+void generateLevel(Level &level, const string &difficulty); // "simple" or "moderate" (Intermediate)
 bool lineSatisfied(const Level &level, int clueIndex);
 bool levelComplete(const Level &level);
 bool useHint(Level &level);
 void enterDigit(Level &level, int digit);
 void eraseDigit(Level &level);
 void moveSelection(Level &level, int rowStep, int colStep);
-void updateLevelInput(Level &level, Vector2 mousePos);
-string clueDescription(const Level &level, int clueIndex);
-
-//drawing functions
-
-void drawLevel(const Level &level, Vector2 mousePos);
-void drawPremiumButton(Rectangle rect, const char *label, int fontSize, bool hovered, bool active, bool enabled = true);
-void drawTitleText(const char *text, int fontSize, int y);
+void selectNextHidden(Level &level); // Enter / Tab
+bool levelComplete(const Level &level);
