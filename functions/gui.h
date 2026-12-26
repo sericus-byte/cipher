@@ -1,44 +1,42 @@
 #pragma once
 
-// Everything that draws on screen or reads the mouse / keyboard for the puzzle.
-// The puzzle rules themselves live in functions.h / functions.cpp.
+// Everything that draws on screen or reads the mouse / keyboard.
+// The puzzle rules live in functions.h, LaTeX drawing in latex_view.h.
 
 #include <string>
 #include <raylib.h>
 #include "functions.h"
 
-constexpr int SCREEN_W = 1024;
-constexpr int SCREEN_H = 1920;
+constexpr int SCREEN_W = 1280;
+constexpr int SCREEN_H = 832;
 
-
+// Flat, high contrast colours
 namespace Theme
 {
-    inline const Color background = {252, 250, 245, 255};
-    inline const Color text = {30, 34, 40, 255};      // charcoal text on the menus
-    inline const Color navy = {30, 41, 59, 255};      // text inside the puzzle
-    inline const Color muted = {100, 116, 139, 255};  // small grey text
-    inline const Color cardEdge = {203, 213, 225, 255};
-
-    inline const Color button = {96, 165, 250, 255};
-    inline const Color buttonHover = {59, 130, 246, 255}; // slightly deeper blue
-    inline const Color buttonRim = {37, 99, 235, 255};
-
-    inline const Color amber = {251, 191, 36, 255};   // selected box
-    inline const Color green = {34, 197, 94, 255};    // solved
-    inline const Color deepGreen = {22, 163, 74, 255};
-    inline const Color rowColor = {139, 92, 246, 255}; // violet = the selected row's condition
-    inline const Color colColor = {249, 115, 22, 255}; // orange = the selected column's condition
+    inline const Color ink = {18, 18, 19, 255};       // almost black text
+    inline const Color grey = {86, 87, 88, 255};      // secondary text, still easy to read
+    inline const Color line = {211, 214, 218, 255};   // thin borders
+    inline const Color given = {232, 234, 237, 255};  // boxes that came filled in
+    inline const Color green = {106, 170, 100, 255};  // satisfied / solved
+    inline const Color red = {200, 70, 70, 255};      // filled but wrong
+    inline const Color rowTint = {230, 222, 252, 255}; // the row's condition
+    inline const Color rowInk = {91, 55, 183, 255};
+    inline const Color colTint = {253, 228, 206, 255}; // the column's condition
+    inline const Color colInk = {166, 72, 6, 255};
 }
 
-// Mouse helpers
-bool isHovered(Rectangle area);
-bool isClicked(Rectangle area); // left button pressed this frame while over area
+bool isClicked(Rectangle area);
 
-// Menus
-void drawTitle(const string &text, int fontSize, int y);
-void drawCenteredText(const string &text, int y, int fontSize, Color color);
-void drawButton(Rectangle rect, const string &label, int fontSize, bool active = false, bool enabled = true);
+// text is written in bold sans-serif
+std::string boldText(const std::string &text);
+
+// filled = black pill with white text, otherwise white pill with a border
+void drawButton(Rectangle area, const std::string &label, int fontSize, bool filled, bool enabled = true);
+
+// LaTeX drawn centred on the screen with its middle at height y
+void drawCenteredLatex(const std::string &code, float y, int fontSize, Color color);
 
 // Puzzle screen
-void updateLevelInput(Level &level); // mouse + keyboard
-void drawLevel(const Level &level);
+void handlePuzzleInput(Puzzle &puzzle);
+// score and newBest are shown once the puzzle is solved
+void drawPuzzle(const Puzzle &puzzle, int score, bool newBest);

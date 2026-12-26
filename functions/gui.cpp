@@ -1,7 +1,10 @@
+#include <algorithm>
+#include <cmath>
 #include "gui.h"
+#include "latex_view.h"
 using namespace std;
 
-// Mouse helpers
+// ---------------------------------------------------------------- general pieces
 
 bool isHovered(Rectangle area)
 {
@@ -13,531 +16,530 @@ bool isClicked(Rectangle area)
     return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && isHovered(area);
 }
 
-// Small drawing helpers (menus + puzzle both use these)
-
-// soft drop shadow: one translucent rounded rectangle slightly below the shape
-void drawShadow(Rectangle r, float roundness)
+// a flat rectangle with slightly rounded corners and an optional border
+void drawBox(Rectangle r, float radius, Color fill, Color border, float borderWidth)
 {
-    DrawRectangleRounded({r.x - 2, r.y + 3, r.width + 4, r.height + 4}, roundness, 10, Fade({25, 45, 100, 255}, 0.14));
+    float round = min(1.0f, 2 * radius / min(r.width, r.height));
+    DrawRectangleRounded(r, round, 8, fill);
+
+    if (borderWidth > 0) // raylib draws the outline outwards, so shrink first to keep the size
+        DrawRectangleRoundedLinesEx({r.x + borderWidth, r.y + borderWidth, r.width - 2 * borderWidth,
+                                     r.height - 2 * borderWidth}, round, 8, borderWidth, border);
 }
 
-// shrinks the font until the text fits inside maxWidth
-int fitFontSize(const string &text, int fontSize, int maxWidth)
+string boldText(const string &text)
 {
-    while (fontSize > 8 && MeasureText(text.c_str(), fontSize) > maxWidth)
-        fontSize--;
-    return fontSize;
+    return "\\textsf{\\textbf{" + text + "}}";
 }
 
-// text centred inside a box (shrinks if it is too wide)
-void drawFittedText(const string &text, Rectangle box, int fontSize, Color color)
+void drawButton(Rectangle r, const string &label, int fontSize, bool filled, bool enabled)
 {
-    fontSize = fitFontSize(text, fontSize, (int)box.width - 8);
+    bool hovered = enabled && isHovered(r);
+    Color fill = filled ? (hovered ? Color{60, 61, 64, 255} : Theme::ink) : (hovered ? Theme::given : WHITE);
+    Color text = filled ? WHITE : (enabled ? Theme::ink : Color{150, 152, 156, 255});
 
-    int w = MeasureText(text.c_str(), fontSize);
-    DrawText(text.c_str(), (int)(box.x + (box.width - w) / 2.0), (int)(box.y + (box.height - fontSize) / 2.0), fontSize, color);
+    drawBox(r, r.height / 2, fill, filled ? fill : Theme::line, 2);
+    drawLatex(boldText(label), r, fontSize, text);
 }
 
-void drawCenteredText(const string &text, int y, int fontSize, Color color)
+void drawCenteredLatex(const string &code, float y, int fontSize, Color color)
 {
-    int w = MeasureText(text.c_str(), fontSize);
-    DrawText(text.c_str(), (SCREEN_W - w) / 2, y, fontSize, color);
+    drawLatex(code, {40, y - fontSize * 2.0f, SCREEN_W - 80.0f, fontSize * 4.0f}, fontSize, color);
 }
 
-void drawTitle(const string &text, int fontSize, int y)
-{
-    int w = MeasureText(text.c_str(), fontSize);
-    int x = (SCREEN_W - w) / 2;
-
-    DrawText(text.c_str(), x + 2, y + 3, fontSize, Fade({25, 45, 100, 255}, 0.16)); // shadow
-    DrawText(text.c_str(), x, y, fontSize, Theme::text);
-}
-
-void drawButton(Rectangle rect, const string &label, int fontSize, bool active, bool enabled)
-{
-    const float round = 0.3;
-
-    bool hovered = isHovered(rect);
-    bool pressed = enabled && hovered && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
-
-    Rectangle b = rect;
-    if (pressed)
-        b.y += 2; // tiny "push down" feel
-    else
-        drawShadow(b, round);
-
-    Color base = Theme::button;
-    Color rim = Theme::buttonRim;
-    if (!enabled)
-    {
-        base = {190, 200, 214, 255};
-        rim = {160, 174, 192, 255};
-    }
-    else if (hovered || active)
-    {
-        base = Theme::buttonHover;
-    }
-
-    DrawRectangleRounded(b, round, 12, base);
-    DrawRectangleRounded({b.x + 3, b.y + 3, b.width - 6, b.height * 0.46f}, 0.5, 10, Fade(WHITE, enabled ? 0.2 : 0.27)); // gloss
-    DrawRectangleRoundedLinesEx(b, round, 12, 2.0, rim);
-
-    if (active)
-        DrawRectangleRoundedLinesEx({b.x - 4, b.y - 4, b.width + 8, b.height + 8}, round, 12, 2.5, Theme::amber);
-
-    int w = MeasureText(label.c_str(), fontSize);
-    int tx = (int)(b.x + (b.width - w) / 2.0);
-    int ty = (int)(b.y + (b.height - fontSize) / 2.0);
-
-    DrawText(label.c_str(), tx, ty + 1, fontSize, Fade(BLACK, 0.16)); // soft text shadow
-    DrawText(label.c_str(), tx, ty, fontSize, WHITE);
-}
-
-// Puzzle layout: where every box and clue badge sits on the screen
+// ---------------------------------------------------------------- layout of the puzzle screen
 
 struct GridLayout
 {
-    float cell, gap, startX, startY, gridW;
-    float badgeGap, badgeW, badgeH, colBadgeH;
+    float cell, gap, startX, startY, width;
 };
+
+const float BADGE_GAP = 14;
+const float ROW_BADGE_W = 112;
+const float BADGE_H = 68;
 
 GridLayout computeLayout(int size)
 {
     GridLayout g;
+    g.gap = 6;
 
-    g.gap = (size <= 3) ? 14.0 : (size <= 5 ? 10.0 : 8.0);
-
-    float avail = 396.0; // square space the grid may use
-    g.cell = (avail - (size - 1) * g.gap) / size;
-    if (g.cell > 104.0)
-        g.cell = 104.0;
-
-    g.gridW = size * g.cell + (size - 1) * g.gap;
-
-    g.badgeGap = 34.0;                         // room for the board card, then a little air
-    g.badgeW = 104.0;                          // clue badges at the end of each row
-    g.badgeH = (g.cell < 54.0) ? g.cell : 54.0;
-    g.colBadgeH = 46.0;                        // clue badges under each column
-
-    float totalW = g.gridW + g.badgeGap + g.badgeW;
-    float totalH = g.gridW + g.badgeGap + g.colBadgeH;
-
-    g.startX = (SCREEN_W - totalW) / 2.0;
-    g.startY = 104.0 + (480.0 - totalH) / 2.0;
-
+    if (size > 5) // Hard: the grid takes the left side, the cards go on the right
+    {
+        g.cell = 72;
+        g.width = size * g.cell + (size - 1) * g.gap;
+        g.startX = 50;
+        g.startY = 86;
+        return g;
+    }
+    g.cell = min(96.0f, (384 - (size - 1) * g.gap) / size);
+    g.width = size * g.cell + (size - 1) * g.gap;
+    g.startX = (SCREEN_W - g.width - BADGE_GAP - ROW_BADGE_W) / 2;
+    g.startY = 84 + (466 - g.width - BADGE_GAP - BADGE_H) / 2;
     return g;
 }
 
-// the on-screen rectangle of the box at (row, col)
 Rectangle cellRect(const GridLayout &g, int row, int col)
 {
     return {g.startX + col * (g.cell + g.gap), g.startY + row * (g.cell + g.gap), g.cell, g.cell};
 }
 
-// clueIndex 0..size-1 = the badge at the end of a row, size..2*size-1 = the badge under a column
-Rectangle clueRect(const GridLayout &g, int size, int clueIndex)
+// the badge at the end of a row, or under a column
+Rectangle badgeRect(const GridLayout &g, int size, int line)
 {
-    if (clueIndex < size)
+    if (line < size)
     {
-        float y = g.startY + clueIndex * (g.cell + g.gap) + (g.cell - g.badgeH) / 2.0;
-        return {g.startX + g.gridW + g.badgeGap, y, g.badgeW, g.badgeH};
+        Rectangle last = cellRect(g, line, size - 1);
+        return {last.x + g.cell + BADGE_GAP, last.y + (g.cell - BADGE_H) / 2, ROW_BADGE_W, BADGE_H};
     }
-
-    int col = clueIndex - size;
-    return {g.startX + col * (g.cell + g.gap), g.startY + g.gridW + g.badgeGap, g.cell, g.colBadgeH};
+    Rectangle last = cellRect(g, size - 1, line - size);
+    return {last.x, last.y + g.cell + BADGE_GAP, g.cell, BADGE_H};
 }
 
-// Which row / column condition is "active"?
-//
-// The active row is the selected box's row, and the active column is its column.
-// Pointing the mouse at a clue badge makes that row / column active instead.
-
-struct ActiveClues
+// where the row card and column card go: under the grid, or beside it for Hard
+Rectangle conditionCardRect(int size, bool isRow)
 {
-    int row = -1;    // clue index of the active row, -1 = none
-    int column = -1; // clue index of the active column, -1 = none
-};
-
-ActiveClues findActiveClues(const Level &level, const GridLayout &g)
-{
-    int n = level.size;
-    ActiveClues active;
-
-    if (level.selectedRow >= 0)
-    {
-        active.row = level.selectedRow;
-        active.column = n + level.selectedCol;
-    }
-
-    for (int c = 0; c < 2 * n; c++)
-    {
-        if (isHovered(clueRect(g, n, c)))
-        {
-            if (c < n)
-                active.row = c;
-            else
-                active.column = c;
-        }
-    }
-
-    return active;
+    if (size > 5)
+        return {740, isRow ? 140.0f : 420.0f, 490, 166};
+    return {isRow ? 140.0f : 650.0f, 566, 490, 166};
 }
 
-// Boxes
-
-const float CELL_ROUND = 0.18;
-
-void drawCell(Rectangle r, int value, bool isHidden, bool selected, bool hinted, bool solved)
+// on-screen keys 0..9, then the delete key (number 10)
+Rectangle keyRect(int key)
 {
-    drawShadow(r, CELL_ROUND);
+    const float width = 58, gap = 8, deleteWidth = 96;
+    float startX = (SCREEN_W - 10 * (width + gap) - deleteWidth) / 2;
 
-    // font size shared by every kind of box
-    string text = (value >= 0) ? to_string(value) : "?";
-    int fontSize = fitFontSize(text, (int)(r.height * 0.44), (int)r.width - 12);
+    if (key == 10)
+        return {startX + 10 * (width + gap), 750, deleteWidth, 60};
 
-    if (!isHidden)
+    int position = (key == 0) ? 9 : key - 1; // 1 2 3 ... 9 0
+    return {startX + position * (width + gap), 750, width, 60};
+}
+
+// The "active" row and column are those of the selected box.
+// Pointing at a badge makes its line active instead.
+void findActiveLines(const Puzzle &puzzle, const GridLayout &g, int &activeRow, int &activeColumn)
+{
+    activeRow = puzzle.selectedRow;
+    activeColumn = (puzzle.selectedCol < 0) ? -1 : puzzle.size + puzzle.selectedCol;
+
+    for (int line = 0; line < 2 * puzzle.size; line++)
+        if (isHovered(badgeRect(g, puzzle.size, line)))
+            (line < puzzle.size ? activeRow : activeColumn) = line;
+}
+
+// ---------------------------------------------------------------- animation timers
+
+static double popStarted[MAX_GRID][MAX_GRID]; // when a digit was last typed in each box
+static double solvedStarted = -1;             // when the puzzle was solved
+
+// a typed box grows a little and settles back
+Rectangle popped(Rectangle r, int row, int col)
+{
+    double age = GetTime() - popStarted[row][col];
+    if (age > 0.12)
+        return r;
+
+    float grow = 5 * (float)sin(PI * age / 0.12);
+    return {r.x - grow, r.y - grow, r.width + 2 * grow, r.height + 2 * grow};
+}
+
+// once solved, the boxes flip one after another: 0 = edge on, 1 = flat
+float flipAmount(int row, int col, bool &turnedOver)
+{
+    double age = GetTime() - solvedStarted - 0.09 * (row + col);
+    turnedOver = age > 0.2;
+    if (age <= 0 || age >= 0.4)
+        return 1;
+    return (float)fabs(cos(PI * age / 0.4));
+}
+
+// ---------------------------------------------------------------- LaTeX for the clues
+
+// matrix notation: a_{23} is the box in row 2, column 3
+string cellName(int row, int col)
+{
+    return "a_{" + to_string(row + 1) + to_string(col + 1) + "}";
+}
+
+// what a box contributes to an equation: its number, or its name while empty
+string cellTerm(const Puzzle &puzzle, int row, int col)
+{
+    int value = shownValue(puzzle.cells[row][col]);
+    return (value < 0) ? cellName(row, col) : to_string(value);
+}
+
+// the condition of one line written out as mathematics
+string clueEquation(const Puzzle &puzzle, int line)
+{
+    const Clue &clue = puzzle.clues[line];
+    string term[MAX_GRID];
+
+    for (int i = 0; i < clue.length; i++)
     {
-        // boxes that are already known: clean white "card" (amber edge = revealed by a hint)
-        DrawRectangleRounded(r, CELL_ROUND, 10, Fade(WHITE, 0.98));
-        DrawRectangleRoundedLinesEx(r, CELL_ROUND, 10, 1.5, hinted ? Theme::amber : Theme::cardEdge);
-        drawFittedText(text, r, fontSize, Theme::navy);
-        return;
+        int row, col;
+        findCell(puzzle.size, line, clue.start + i, row, col);
+        term[i] = cellTerm(puzzle, row, col);
     }
 
-    // boxes the player fills: glossy blue (turns green once the puzzle is solved)
-    Color base = solved ? Theme::green : Theme::buttonHover;
-    Color rim = solved ? Theme::deepGreen : Theme::buttonRim;
-
-    DrawRectangleRounded(r, CELL_ROUND, 10, base);
-    DrawRectangleRounded({r.x + 3, r.y + 3, r.width - 6, r.height * 0.46f}, 0.5, 10, Fade(WHITE, 0.22)); // gloss
-    DrawRectangleRoundedLinesEx(r, CELL_ROUND, 10, 2.0, rim);
-
-    if (value < 0)
+    auto join = [&](const string &separator)
     {
-        drawFittedText("?", r, fontSize, Fade(WHITE, 0.67));
-        return;
-    }
+        string text = term[0];
+        for (int i = 1; i < clue.length; i++)
+            text += separator + term[i];
+        return text;
+    };
 
-    drawFittedText(text, r, fontSize, WHITE);
-
-    // blinking caret so the player sees where they are typing
-    if (selected && (int)(GetTime() * 2) % 2 == 0)
-    {
-        int w = MeasureText(text.c_str(), fontSize);
-        DrawRectangle((int)(r.x + (r.width + w) / 2.0) + 3, (int)(r.y + (r.height - fontSize) / 2.0), 2, fontSize, WHITE);
-    }
-}
-
-// amber frame around the box the player is typing in
-void drawSelection(Rectangle r)
-{
-    DrawRectangleRoundedLinesEx({r.x - 4, r.y - 4, r.width + 8, r.height + 8}, CELL_ROUND, 10, 3.0, Theme::amber);
-}
-
-// Highlighting the active conditions
-//
-//  1. Boxes that are NOT used by the active row / column condition are faded out.
-//  2. Boxes that ARE used get a coloured dot:
-//        violet dot, top-left  = used by the row condition
-//        orange dot, top-right = used by the column condition
-//  3. For conditions where the order matters (divide, subtract, AP, GP, HP)
-//     the dot carries the order: 1 = first box, 2 = second box, ...
-//  4. The hint panel under the grid writes the same condition as an equation.
-
-bool orderMatters(ConditionType type)
-{
-    return type != COND_SUM && type != COND_MULTIPLY;
-}
-
-// is the box at (row, col) used by this clue? (-1 = no clue at all)
-bool usedByClue(const Level &level, int clueIndex, int row, int col)
-{
-    return clueIndex >= 0 && level.clues[clueIndex].mask[row][col];
-}
-
-void fadeUnusedBoxes(const Level &level, const GridLayout &g, const ActiveClues &active)
-{
-    if (active.row < 0 && active.column < 0)
-        return; // nothing highlighted (e.g. puzzle solved), so nothing to fade
-
-    for (int r = 0; r < level.size; r++)
-    {
-        for (int c = 0; c < level.size; c++)
-        {
-            bool used = usedByClue(level, active.row, r, c) || usedByClue(level, active.column, r, c);
-            bool isSelected = (r == level.selectedRow && c == level.selectedCol);
-            if (!used && !isSelected)
-                DrawRectangleRounded(cellRect(g, r, c), CELL_ROUND, 10, Fade({244, 247, 252, 255}, 0.68));
-        }
-    }
-}
-
-void drawDot(Vector2 center, float radius, Color color, int order)
-{
-    DrawCircleV(center, radius + 2, WHITE); // white rim so the dot stands out on blue and on white boxes
-    DrawCircleV(center, radius, color);
-
-    if (order > 0)
-    {
-        string text = to_string(order);
-        int fontSize = (int)(radius * 1.4);
-        DrawText(text.c_str(), (int)(center.x - MeasureText(text.c_str(), fontSize) / 2.0), (int)(center.y - fontSize / 2.0), fontSize, WHITE);
-    }
-}
-
-// one dot on every box that the clue uses (numbered in row-by-row order)
-void drawDots(const Level &level, const GridLayout &g, int clueIndex, Color color, bool atRight)
-{
-    if (clueIndex < 0)
-        return;
-
-    const LineClue &clue = level.clues[clueIndex];
-    int order = 0;
-
-    for (int row = 0; row < level.size; row++)
-    {
-        for (int col = 0; col < level.size; col++)
-        {
-            if (!clue.mask[row][col])
-                continue;
-            order++;
-
-            Rectangle r = cellRect(g, row, col);
-            float radius = r.width * 0.12;
-            if (radius < 8.0)  radius = 8.0;
-            if (radius > 12.0) radius = 12.0;
-
-            float x = atRight ? r.x + r.width - radius - 6 : r.x + radius + 6;
-            drawDot({x, r.y + radius + 6}, radius, color, orderMatters(clue.type) ? order : 0);
-        }
-    }
-}
-
-// Clue badges (end of every row, under every column)
-
-void clueTexts(const LineClue &clue, string &top, string &big)
-{
-    big = to_string(clue.target);
+    string target = to_string(clue.target);
+    string point = to_string(clue.point);
 
     switch (clue.type)
     {
-    case COND_SUM:         top = "SUM";      break;
-    case COND_MULTIPLY:    top = "MULTIPLY"; break;
-    case COND_DIVISION:    top = "DIVIDE";   break;
-    case COND_SUBTRACTION: top = "SUBTRACT"; break;
-    case COND_AP:          top = "PATTERN"; big = "AP"; break;
-    case COND_GP:          top = "PATTERN"; big = "GP"; break;
-    case COND_HP:          top = "PATTERN"; big = "HP"; break;
-    case COND_NONE:        top = "";        big = "";   break;
+    case CLUE_SUM:        return join(" + ") + " = " + target;
+    case CLUE_PRODUCT:    return join(" \\times ") + " = " + target;
+    case CLUE_QUOTIENT:   return "\\dfrac{" + term[0] + "}{" + term[1] + "} = " + target;
+    case CLUE_DIFFERENCE: return join(" - ") + " = " + target;
+    case CLUE_AP:         return "\\left(" + join(",\\;") + "\\right)\\ \\textrm{is an AP}";
+    case CLUE_GP:         return "\\left(" + join(",\\;") + "\\right)\\ \\textrm{is a GP}";
+    case CLUE_CONGRUENCE:
+        return join(" \\equiv ") + " \\equiv " + target + " \\pmod{" + to_string(clue.modulus) + "}";
+    case CLUE_DERIVATIVE:
+        return "f(x) = " + term[0] + "x^{2} + " + term[1] + "x, \\quad f'(" + point + ") = " + target;
+    case CLUE_INTEGRAL:
+        return "\\int_{0}^{" + point + "} \\left(" + term[0] + "x + " + term[1] + "\\right) dx = " + target;
+    case CLUE_NONE:       break;
     }
+    return "";
 }
 
-void drawBadge(Rectangle r, const LineClue &clue, bool satisfied, bool highlighted, Color accent)
+// a box in a calculus sum: its number (or ?) underlined, with its place in the grid written below
+static string labelledBox(const Puzzle &puzzle, int line, int position)
 {
-    const float round = 0.3;
+    int row, col;
+    findCell(puzzle.size, line, position, row, col);
+    int value = shownValue(puzzle.cells[row][col]);
 
-    drawShadow(r, round);
-
-    DrawRectangleRounded(r, round, 10, satisfied ? Theme::green : Fade(WHITE, 0.94));
-
-    Color edge = satisfied ? Theme::deepGreen : (highlighted ? accent : Theme::cardEdge);
-    DrawRectangleRoundedLinesEx(r, round, 10, highlighted ? 3.0 : 1.5, edge);
-
-    string top, big;
-    clueTexts(clue, top, big);
-
-    drawFittedText(top, {r.x, r.y + 5, r.width, 14}, 12, satisfied ? Fade(WHITE, 0.9) : Theme::muted);
-    drawFittedText(big, {r.x, r.y + 18, r.width, r.height - 22}, 22, satisfied ? WHITE : Theme::navy);
+    string number = (value >= 0) ? to_string(value) : "?";
+    string place = (line < puzzle.size) ? "column " + to_string(col + 1) : "row " + to_string(row + 1);
+    return "\\;\\underset{\\textsf{" + place + "}}{\\underline{\\;" + number + "\\;}}\\;";
 }
 
-// Hint panel: the active conditions written out with the numbers currently in the grid
-
-// what a box shows right now: its number, what the player typed, or ?
-string boxText(const Level &level, int row, int col)
+// for calculus: the sum the player really has to work out, e.g. f'(2) = 4 x [box] + 1 x [box]
+string workedStep(const Puzzle &puzzle, int line)
 {
-    if (!level.hidden[row][col])
-        return to_string(level.solution[row][col]);
-    return (level.entered[row][col] < 0) ? "?" : to_string(level.entered[row][col]);
+    const Clue &clue = puzzle.clues[line];
+
+    // f'(x) = 2ax + b, and the integral from 0 to k of (ax + b) is a k^2 / 2 + b k
+    bool isDerivative = (clue.type == CLUE_DERIVATIVE);
+    int k = clue.point;
+    int timesA = isDerivative ? 2 * k : k * k / 2;
+    int timesB = isDerivative ? 1 : k;
+
+    string text = isDerivative ? "f'(" + to_string(k) + ") = " : "\\textsf{Area} = ";
+    text += to_string(timesA) + " \\times " + labelledBox(puzzle, line, clue.start) + " + " +
+            to_string(timesB) + " \\times " + labelledBox(puzzle, line, clue.start + 1);
+
+    // once both boxes are filled, show what they really give
+    int row, col;
+    findCell(puzzle.size, line, clue.start, row, col);
+    int valueA = shownValue(puzzle.cells[row][col]);
+    findCell(puzzle.size, line, clue.start + 1, row, col);
+    int valueB = shownValue(puzzle.cells[row][col]);
+
+    int result = timesA * valueA + timesB * valueB;
+    if (valueA >= 0 && valueB >= 0 && result != clue.target)
+        return text + " = " + to_string(result) + " \\neq " + to_string(clue.target);
+    return text + " = " + to_string(clue.target);
 }
 
-// e.g. "? / 1 = 9"   or   "3, ?, 7  ->  AP (same difference)"
-string clueEquation(const Level &level, int clueIndex)
+// the name of the topic and its definition
+void clueDefinition(ClueType type, string &name, string &definition)
 {
-    const LineClue &clue = level.clues[clueIndex];
-
-    string separator = ", ";
-    if (clue.type == COND_SUM)         separator = " + ";
-    if (clue.type == COND_MULTIPLY)    separator = " x ";
-    if (clue.type == COND_DIVISION)    separator = " / ";
-    if (clue.type == COND_SUBTRACTION) separator = " - ";
-
-    // the used boxes, in the order the rules read them (left to right / top to bottom)
-    string boxes;
-    for (int r = 0; r < level.size; r++)
+    switch (type)
     {
-        for (int c = 0; c < level.size; c++)
-        {
-            if (!clue.mask[r][c])
-                continue;
-            if (!boxes.empty())
-                boxes += separator;
-            boxes += boxText(level, r, c);
-        }
+    case CLUE_SUM:
+        name = "Summation";
+        definition = "\\sum_{i=1}^{n} x_i = x_1 + x_2 + \\cdots + x_n";
+        break;
+    case CLUE_PRODUCT:
+        name = "Product";
+        definition = "\\prod_{i=1}^{n} x_i = x_1 \\cdot x_2 \\cdots x_n";
+        break;
+    case CLUE_QUOTIENT:
+        name = "Exact division";
+        definition = "\\dfrac{a}{b} = q \\iff a = bq, \\; b \\neq 0";
+        break;
+    case CLUE_DIFFERENCE:
+        name = "Difference";
+        definition = "a - b = d \\iff a = b + d";
+        break;
+    case CLUE_AP:
+        name = "Arithmetic progression";
+        definition = "\\forall n \\;\\; t_{n+1} - t_n = d";
+        break;
+    case CLUE_GP:
+        name = "Geometric progression";
+        definition = "\\forall n \\;\\; \\dfrac{t_{n+1}}{t_n} = r, \\quad r \\neq 0";
+        break;
+    case CLUE_CONGRUENCE:
+        name = "Congruence modulo m";
+        definition = "a \\equiv b \\pmod{m} \\iff m \\mid (a - b)";
+        break;
+    case CLUE_DERIVATIVE:
+        name = "Differentiation";
+        definition = "\\dfrac{d}{dx}\\, c x^{n} = c n x^{n-1}";
+        break;
+    case CLUE_INTEGRAL:
+        name = "Integration";
+        definition = "\\int_{0}^{k} c x^{n} \\, dx = \\dfrac{c \\, k^{n+1}}{n+1}";
+        break;
+    case CLUE_NONE:
+        break;
     }
+}
+
+// the two short lines written on a badge
+void clueBadgeText(const Clue &clue, string &top, string &bottom)
+{
+    bottom = boldText(to_string(clue.target));
 
     switch (clue.type)
     {
-    case COND_AP: return boxes + "  ->  AP (same difference each step)";
-    case COND_GP: return boxes + "  ->  GP (same whole-number ratio)";
-    case COND_HP: return boxes + "  ->  HP (reciprocals form an AP)";
-    default:      return boxes + " = " + to_string(clue.target);
+    case CLUE_SUM:        top = boldText("sum"); break;
+    case CLUE_PRODUCT:    top = boldText("product"); break;
+    case CLUE_QUOTIENT:   top = "a \\div b"; break;
+    case CLUE_DIFFERENCE: top = "a - b"; break;
+    case CLUE_AP:         top = boldText("pattern"); bottom = boldText("AP"); break;
+    case CLUE_GP:         top = boldText("pattern"); bottom = boldText("GP"); break;
+    case CLUE_CONGRUENCE: top = boldText("mod " + to_string(clue.modulus));
+                          bottom = "\\equiv " + boldText(to_string(clue.target)); break;
+    case CLUE_DERIVATIVE: top = "f'(" + to_string(clue.point) + ")"; break;
+    case CLUE_INTEGRAL:   top = "\\textstyle\\int_{0}^{" + to_string(clue.point) + "}"; break;
+    case CLUE_NONE:       top = bottom = ""; break;
     }
 }
 
-// one line of the panel:  (dot) Row 2:  ? x 6 = 24
-void drawConditionLine(const Level &level, int clueIndex, Color color, Rectangle panel, float y)
+// ---------------------------------------------------------------- drawing the puzzle
+
+void drawCell(const Puzzle &puzzle, const GridLayout &g, int row, int col, int activeRow, int activeColumn)
 {
-    int n = level.size;
-    string label = (clueIndex < n) ? "Row " + to_string(clueIndex + 1) + ":"
-                                   : "Column " + to_string(clueIndex - n + 1) + ":";
-    string equation = clueEquation(level, clueIndex);
+    const Cell &cell = puzzle.cells[row][col];
+    bool inRow = clueUsesCell(puzzle, activeRow, row, col);
+    bool inColumn = clueUsesCell(puzzle, activeColumn, row, col);
+    bool isSelected = (row == puzzle.selectedRow && col == puzzle.selectedCol);
+    int value = shownValue(cell);
 
-    // warn when the selected box has nothing to do with this condition
-    string note;
-    if (level.selectedRow >= 0 && !level.clues[clueIndex].mask[level.selectedRow][level.selectedCol])
-        note = "   (selected box not used here)";
+    // given boxes are grey, boxes to fill are white; the active lines are tinted
+    Color fill = inRow ? Theme::rowTint : inColumn ? Theme::colTint : cell.isHidden ? WHITE : Theme::given;
+    Color border = !cell.isHidden ? fill : (value >= 0) ? Color{135, 138, 140, 255} : Theme::line;
+    Color text = Theme::ink;
+    float borderWidth = 2;
 
-    int fontSize = 17;
-    while (fontSize > 10 && MeasureText((label + "  " + equation + note).c_str(), fontSize) > 530)
-        fontSize--;
-
-    int x = (int)panel.x + 20;
-    DrawCircleV({(float)x + 6, y + fontSize / 2.0f}, 7, color);
-
-    x += 22;
-    DrawText(label.c_str(), x, (int)y, fontSize, color);
-    x += MeasureText(label.c_str(), fontSize) + 10;
-    DrawText(equation.c_str(), x, (int)y, fontSize, Theme::navy);
-    x += MeasureText(equation.c_str(), fontSize);
-    DrawText(note.c_str(), x, (int)y, fontSize, Theme::muted);
-}
-
-void drawHintPanel(const Level &level, const ActiveClues &active)
-{
-    Rectangle panel = {100, 598, 600, 108};
-    drawShadow(panel, 0.12);
-
-    if (level.solved)
+    if (isSelected)
     {
-        DrawRectangleRounded(panel, 0.12, 10, {220, 252, 231, 245});
-        DrawRectangleRoundedLinesEx(panel, 0.12, 10, 2.0, Theme::green);
-
-        drawFittedText("Puzzle solved!", {panel.x, panel.y + 14, panel.width, 34}, 30, Theme::deepGreen);
-        drawFittedText("Every row and column condition holds. Press New Puzzle for another one.",
-                       {panel.x, panel.y + 58, panel.width, 24}, 17, Theme::navy);
-        return;
+        border = Theme::ink;
+        borderWidth = 4;
     }
 
-    DrawRectangleRounded(panel, 0.12, 10, Fade(WHITE, 0.92));
-    DrawRectangleRoundedLinesEx(panel, 0.12, 10, 1.5, Theme::cardEdge);
+    Rectangle r = popped(cellRect(g, row, col), row, col);
 
-    DrawText("CONDITIONS  (the dots on the grid show which boxes each one uses)", (int)panel.x + 20, (int)panel.y + 10, 12, Theme::muted);
-
-    if (active.row < 0 && active.column < 0)
-        DrawText("Click a blue box and type a number to fill it in.", (int)panel.x + 20, (int)panel.y + 38, 17, Theme::navy);
-
-    if (active.row >= 0)
-        drawConditionLine(level, active.row, Theme::rowColor, panel, panel.y + 36);
-
-    if (active.column >= 0)
-        drawConditionLine(level, active.column, Theme::colColor, panel, panel.y + 62);
-
-    DrawText("Type digits, Backspace erases, arrow keys move, H = hint, N = new puzzle",
-             (int)panel.x + 20, (int)panel.y + 88, 12, Theme::muted);
-}
-
-// The whole puzzle screen
-
-void drawLevel(const Level &level)
-{
-    int n = level.size;
-    GridLayout g = computeLayout(n);
-    ActiveClues active = findActiveClues(level, g);
-
-    // board card behind the grid
-    Rectangle card = {g.startX - 20, g.startY - 20, g.gridW + 40, g.gridW + 40};
-    drawShadow(card, 0.06);
-    DrawRectangleRounded(card, 0.06, 12, Fade(WHITE, 0.59));
-    DrawRectangleRoundedLinesEx(card, 0.06, 12, 2.0, Fade(WHITE, 0.9));
-
-    // boxes
-    for (int r = 0; r < n; r++)
+    if (puzzle.solved)
     {
-        for (int c = 0; c < n; c++)
+        bool turnedOver;
+        float flip = flipAmount(row, col, turnedOver);
+        r.y += r.height * (1 - flip) / 2;
+        r.height *= flip;
+        if (turnedOver)
         {
-            int value = level.hidden[r][c] ? level.entered[r][c] : level.solution[r][c];
-            bool isSelected = (r == level.selectedRow && c == level.selectedCol);
-            drawCell(cellRect(g, r, c), value, level.hidden[r][c], isSelected, level.hinted[r][c], level.solved);
+            fill = border = Theme::green;
+            text = WHITE;
         }
     }
 
-    // highlight the active conditions
-    fadeUnusedBoxes(level, g, active);
-    drawDots(level, g, active.row, Theme::rowColor, false);
-    drawDots(level, g, active.column, Theme::colColor, true);
+    drawBox(r, 6, fill, border, borderWidth);
 
-    if (level.selectedRow >= 0)
-        drawSelection(cellRect(g, level.selectedRow, level.selectedCol));
+    if (value >= 0)
+        drawLatex(boldText(to_string(value)), r, (int)(g.cell * 0.42f), text);
+    else
+        drawLatex(cellName(row, col), r, (int)(g.cell * 0.34f), Theme::grey);
 
-    // clue badges at the end of each row and under each column
-    for (int c = 0; c < 2 * n; c++)
-    {
-        Color accent = (c < n) ? Theme::rowColor : Theme::colColor;
-        drawBadge(clueRect(g, n, c), level.clues[c], lineSatisfied(level, c), c == active.row || c == active.column, accent);
-    }
-
-    drawHintPanel(level, active);
+    if (cell.wasHinted && !puzzle.solved) // small mark in the corner
+        DrawCircle((int)(r.x + r.width - 11), (int)(r.y + 11), 5, {201, 180, 88, 255});
 }
 
-// Mouse & keyboard on the puzzle screen
-
-void updateLevelInput(Level &level)
+// true when every box of a condition has a number in it, right or wrong
+bool isLineFilled(const Puzzle &puzzle, int line)
 {
-    int n = level.size;
-    GridLayout g = computeLayout(n);
-
-    // keep the character queue empty even when the puzzle is solved
-    int ch;
-    while ((ch = GetCharPressed()) > 0)
+    const Clue &clue = puzzle.clues[line];
+    for (int i = 0; i < clue.length; i++)
     {
-        if (ch >= '0' && ch <= '9')
-            enterDigit(level, ch - '0');
+        int row, col;
+        findCell(puzzle.size, line, clue.start + i, row, col);
+        if (shownValue(puzzle.cells[row][col]) < 0)
+            return false;
     }
+    return true;
+}
 
-    if (level.solved)
+// green = holds, red = all boxes filled but it does not hold
+void drawBadge(Rectangle r, const Clue &clue, bool satisfied, bool wrong, bool active, Color tint, Color accent)
+{
+    Color fill = satisfied ? Theme::green : wrong ? Theme::red : active ? tint : WHITE;
+    Color border = satisfied || wrong ? fill : active ? accent : Theme::line;
+    if (wrong && active)
+        border = accent; // still shows which line is selected
+    drawBox(r, 6, fill, border, 2);
+
+    string top, bottom;
+    clueBadgeText(clue, top, bottom);
+
+    bool isWord = top.rfind("\\textsf", 0) == 0; // maths symbols are drawn larger than words
+    drawLatex(top, {r.x + 3, r.y + 3, r.width - 6, 33}, isWord ? 17 : 22, satisfied || wrong ? WHITE : accent);
+    drawLatex(bottom, {r.x + 3, r.y + 36, r.width - 6, 28}, 24, satisfied || wrong ? WHITE : Theme::ink);
+}
+
+// one card under the grid: title, equation and definition of a line
+void drawConditionCard(const Puzzle &puzzle, int line, Rectangle card, Color tint, Color accent)
+{
+    drawBox(card, 8, WHITE, Theme::line, 2);
+    if (line < 0)
         return;
 
-    // click a blue box to select it
-    for (int r = 0; r < n; r++)
+    drawBox({card.x, card.y, card.width, 38}, 8, tint, tint, 0);
+
+    string name, definition;
+    ClueType type = puzzle.clues[line].type;
+    clueDefinition(type, name, definition);
+    bool isCalculus = (type == CLUE_DERIVATIVE || type == CLUE_INTEGRAL);
+    if (isCalculus)
+        definition = workedStep(puzzle, line); // easier to follow than the general rule
+
+    string where = (line < puzzle.size) ? "Row " + to_string(line + 1)
+                                        : "Column " + to_string(line - puzzle.size + 1);
+    bool satisfied = isLineSatisfied(puzzle, line);
+
+    string mark = satisfied ? " \\; \\checkmark" : "";
+    Color markColor = accent;
+    if (!satisfied && isLineFilled(puzzle, line))
     {
-        for (int c = 0; c < n; c++)
+        mark = " \\; \\times \\; " + boldText("not satisfied");
+        markColor = Theme::red;
+    }
+
+    float x = card.x + 14, width = card.width - 28;
+
+    // say so when the box being typed in plays no part in this condition
+    bool unused = puzzle.selectedRow >= 0 && !clueUsesCell(puzzle, line, puzzle.selectedRow, puzzle.selectedCol);
+    if (unused)
+        name += " (not your box)";
+
+    drawLatex(boldText(where + " : " + name) + mark,
+              {x, card.y + 3, width, 32}, 18, markColor);
+    drawLatex(clueEquation(puzzle, line), {x, card.y + 42, width, 62}, 28, unused ? Theme::grey : Theme::ink);
+    drawLatex(definition, {x, card.y + 104, width, 60}, isCalculus ? 24 : 20,
+              isCalculus ? accent : Theme::grey);
+}
+
+void drawKeypad(const Puzzle &puzzle)
+{
+    for (int key = 0; key <= 10; key++)
+    {
+        Rectangle r = keyRect(key);
+        bool usable = !puzzle.solved;
+        Color fill = (usable && isHovered(r)) ? Theme::line : Theme::given;
+        drawBox(r, 6, fill, fill, 0);
+        drawLatex(key == 10 ? boldText("Delete") : boldText(to_string(key)), r, key == 10 ? 18 : 26,
+                  usable ? Theme::ink : Theme::grey);
+    }
+}
+
+void drawPuzzle(const Puzzle &puzzle, int score, bool newBest)
+{
+    GridLayout g = computeLayout(puzzle.size);
+    int activeRow, activeColumn;
+    findActiveLines(puzzle, g, activeRow, activeColumn);
+
+    if (!puzzle.solved)
+        solvedStarted = -1;
+    else if (solvedStarted < 0)
+        solvedStarted = GetTime();
+
+    for (int r = 0; r < puzzle.size; r++)
+        for (int c = 0; c < puzzle.size; c++)
+            drawCell(puzzle, g, r, c, activeRow, activeColumn);
+
+    for (int line = 0; line < 2 * puzzle.size; line++)
+    {
+        bool isRow = (line < puzzle.size);
+        bool satisfied = isLineSatisfied(puzzle, line);
+        bool wrong = !satisfied && isLineFilled(puzzle, line);
+        drawBadge(badgeRect(g, puzzle.size, line), puzzle.clues[line], satisfied, wrong,
+                  line == activeRow || line == activeColumn, isRow ? Theme::rowTint : Theme::colTint,
+                  isRow ? Theme::rowInk : Theme::colInk);
+    }
+
+    if (puzzle.solved)
+    {
+        Rectangle done = (puzzle.size > 5) ? Rectangle{740, 280, 490, 166} : Rectangle{290, 566, 700, 166};
+        drawBox(done, 8, WHITE, Theme::green, 3);
+        drawLatex(boldText("Solved!"), {done.x, done.y + 14, done.width, 50}, 36, Theme::ink);
+        drawLatex(boldText("Score: " + to_string(score)), {done.x, done.y + 72, done.width, 40}, 28, Theme::ink);
+        drawLatex(newBest ? boldText("New highest score!") : "\\textsf{Every row and column condition holds.}",
+                  {done.x + 20, done.y + 120, done.width - 40, 32}, 20, newBest ? Theme::green : Theme::grey);
+    }
+    else
+    {
+        drawConditionCard(puzzle, activeRow, conditionCardRect(puzzle.size, true), Theme::rowTint, Theme::rowInk);
+        drawConditionCard(puzzle, activeColumn, conditionCardRect(puzzle.size, false), Theme::colTint, Theme::colInk);
+    }
+
+    drawKeypad(puzzle);
+}
+
+// ---------------------------------------------------------------- mouse and keyboard
+
+void typeDigit(Puzzle &puzzle, int digit)
+{
+    if (puzzle.selectedRow >= 0)
+        popStarted[puzzle.selectedRow][puzzle.selectedCol] = GetTime();
+    enterDigit(puzzle, digit);
+}
+
+void handlePuzzleInput(Puzzle &puzzle)
+{
+    int key;
+    while ((key = GetCharPressed()) > 0)
+        if (key >= '0' && key <= '9')
+            typeDigit(puzzle, key - '0');
+
+    if (puzzle.solved)
+        return;
+
+    GridLayout g = computeLayout(puzzle.size);
+    for (int r = 0; r < puzzle.size; r++)
+    {
+        for (int c = 0; c < puzzle.size; c++)
         {
-            if (level.hidden[r][c] && isClicked(cellRect(g, r, c)))
+            if (puzzle.cells[r][c].isHidden && isClicked(cellRect(g, r, c)))
             {
-                level.selectedRow = r;
-                level.selectedCol = c;
+                puzzle.selectedRow = r;
+                puzzle.selectedCol = c;
             }
         }
     }
 
-    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE))
-        eraseDigit(level);
+    for (int digit = 0; digit <= 9; digit++)
+        if (isClicked(keyRect(digit)))
+            typeDigit(puzzle, digit);
 
-    if (IsKeyPressed(KEY_LEFT))  moveSelection(level, 0, -1);
-    if (IsKeyPressed(KEY_RIGHT)) moveSelection(level, 0, 1);
-    if (IsKeyPressed(KEY_UP))    moveSelection(level, -1, 0);
-    if (IsKeyPressed(KEY_DOWN))  moveSelection(level, 1, 0);
+    if (isClicked(keyRect(10)) || IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE))
+        eraseDigit(puzzle);
+
+    if (IsKeyPressed(KEY_LEFT))  moveSelection(puzzle, 0, -1);
+    if (IsKeyPressed(KEY_RIGHT)) moveSelection(puzzle, 0, 1);
+    if (IsKeyPressed(KEY_UP))    moveSelection(puzzle, -1, 0);
+    if (IsKeyPressed(KEY_DOWN))  moveSelection(puzzle, 1, 0);
 
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_TAB))
-        selectNextHidden(level);
+        selectNextHidden(puzzle);
 }

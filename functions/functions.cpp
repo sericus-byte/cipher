@@ -1,968 +1,562 @@
+#include <algorithm> // shuffle, swap
 #include <random>
-#include <string>
 #include "functions.h"
 using namespace std;
 
-// My game will only deal with integers so that it's easier for players to play, therefore, only integer logic is used.
+// The game only deals with whole numbers, so that it is easy to play.
 
 // One random number engine for the whole game, seeded once from the system.
 mt19937 randomEngine{random_device{}()};
 
-// random number from 0 to count-1
-int randomBelow(int count)
+int randomBetween(int low, int high)
 {
-    return uniform_int_distribution<int>(0, count - 1)(randomEngine);
+    return uniform_int_distribution<int>(low, high)(randomEngine);
 }
 
-int randomNum(int Length)
-{
-    int number = 0;
+// ---------------------------------------------------------------- definitions
 
-    // The loop runs until the amount of times Length given and generates a n digit random number.
-    while(Length--)
+// Arithmetic progression: a(n+1) - a(n) is the same for every n
+bool isArithmetic(const int v[], int count)
+{
+    for (int i = 2; i < count; i++)
+        if (v[i] - v[i - 1] != v[1] - v[0])
+            return false;
+    return true;
+}
+
+// Geometric progression: non-zero terms and a(n+1) / a(n) is the same for every n.
+// Cross-multiplied, so ratios like 3/2 work without fractions.
+bool isGeometric(const int v[], int count)
+{
+    for (int i = 0; i < count; i++)
+        if (v[i] == 0)
+            return false;
+
+    for (int i = 2; i < count; i++)
+        if ((long long)v[i] * v[0] != (long long)v[i - 1] * v[1])
+            return false;
+    return true;
+}
+
+// Congruence: a = r (mod m) means that m divides (a - r)
+bool allCongruent(const int v[], int count, int remainder, int modulus)
+{
+    for (int i = 0; i < count; i++)
+        if ((v[i] - remainder) % modulus != 0)
+            return false;
+    return true;
+}
+
+// f(x) = a x^2 + b x   gives   f'(x) = 2 a x + b
+int derivativeAt(int a, int b, int x)
+{
+    return 2 * a * x + b;
+}
+
+// integral from 0 to k of (a x + b) dx = a k^2 / 2 + b k   (k is always even here)
+int integralUpTo(int a, int b, int k)
+{
+    return a * k * k / 2 + b * k;
+}
+
+bool clueHolds(const Clue &clue, const int v[], int count)
+{
+    int sum = 0, product = 1;
+    for (int i = 0; i < count; i++)
     {
-        number = (number * 10 + randomBelow(10));
+        sum += v[i];
+        if (clue.type == CLUE_PRODUCT) // only 2 or 3 boxes, long lines would overflow
+            product *= v[i];
     }
 
-    return number;
-}
-
-int gridDimensions(const string &difficulty)
-{
-    // Since Grid is a square, therefore, we just need to return a single value.
-    if (difficulty == "simple")
-        return 3;
-    else if (difficulty == "moderate")
-        return 5;
-    else if (difficulty == "hardcore")
-        return 7;
-    else
-        return 8;
-}
-
-// generic 1D helper, unchanged
-void removeDuplicatesArray(int array[], int SIZE)
-{
-    for (int i = 0; i < SIZE; i++)
+    switch (clue.type)
     {
-        for (int j = 0; j < SIZE; j++)
-        {
-            if (array[i] == array[j] && array[i] != -1 && i != j)
-            {
-                array[i] = -1;
-            }
-        }
+    case CLUE_SUM:        return sum == clue.target;
+    case CLUE_PRODUCT:    return product == clue.target;
+    case CLUE_QUOTIENT:   return v[1] != 0 && v[0] == clue.target * v[1]; // exact division only
+    case CLUE_DIFFERENCE: return v[0] - v[1] == clue.target;
+    case CLUE_AP:         return isArithmetic(v, count);
+    case CLUE_GP:         return isGeometric(v, count);
+    case CLUE_CONGRUENCE: return allCongruent(v, count, clue.target, clue.modulus);
+    case CLUE_DERIVATIVE: return derivativeAt(v[0], v[1], clue.point) == clue.target;
+    case CLUE_INTEGRAL:   return integralUpTo(v[0], v[1], clue.point) == clue.target;
+    case CLUE_NONE:       break;
     }
-}
-
-// Marks half of the SIZE x SIZE cells as hidden (1), everything else 0.
-// Picks random unique positions, not 100% random, but enough for this game.
-void hideCells(int hidden[][MAX_GRID], int SIZE)
-{
-    int total = SIZE * SIZE;
-    int hiddenLeft = total / 2;
-
-    for (int r = 0; r < MAX_GRID; r++)
-        for (int c = 0; c < MAX_GRID; c++)
-            hidden[r][c] = 0;
-
-    while (hiddenLeft--)
-    {
-        int row, col;
-        do {
-            int pos = randomBelow(total);
-            row = pos / SIZE;
-            col = pos % SIZE;
-        } while (hidden[row][col] == 1);   // pick again if already hidden
-
-        hidden[row][col] = 1;
-    }
-}
-
-// Condition functions.
-// Boxes marks which cells count (1), BoxesValues holds the numbers, Hidden marks cells to ignore.
-// Cells are always visited in row-major order, same as the old flat version.
-
-int sumCondition(int Boxes[][MAX_GRID], int BoxesValues[][MAX_GRID], int Hidden[][MAX_GRID], int SIZE)
-{
-    int sum = 0;
-    for (int r = 0; r < SIZE; r++)
-        for (int c = 0; c < SIZE; c++)
-            if (Boxes[r][c] && !Hidden[r][c])
-                sum += BoxesValues[r][c];
-
-    return sum;
-}
-
-int mulitplyCondition(int Boxes[][MAX_GRID], int BoxesValues[][MAX_GRID], int Hidden[][MAX_GRID], int SIZE)
-{
-    int multiplied = 1;
-    for (int r = 0; r < SIZE; r++)
-        for (int c = 0; c < SIZE; c++)
-            if (Boxes[r][c] && !Hidden[r][c])
-                multiplied *= BoxesValues[r][c];
-
-    return multiplied;
-}
-
-int divisionCondition(int Boxes[][MAX_GRID], int BoxesValues[][MAX_GRID], int Hidden[][MAX_GRID], int SIZE)
-{
-    // divides the values of the selected boxes in order, the game never uses more than 2
-    // so the answer is always a whole number.
-    int answer = 0;
-    bool first = true;   // true until we find the first selected box
-
-    for (int r = 0; r < SIZE; r++)
-    {
-        for (int c = 0; c < SIZE; c++)
-        {
-            if (Boxes[r][c] && !Hidden[r][c])
-            {
-                if (first)
-                {
-                    answer = BoxesValues[r][c];   // first selected box is the dividend
-                    first = false;
-                }
-                else
-                {
-                    if (BoxesValues[r][c] == 0)
-                        return -67;               // error code -67 if the divisor is zero
-                    answer = answer / BoxesValues[r][c];
-                }
-            }
-        }
-    }
-
-    return answer;
-}
-
-int isAPCondition(int Boxes[][MAX_GRID], int BoxesValues[][MAX_GRID], int Hidden[][MAX_GRID], int SIZE)
-{
-    int commonDifference = 0, value1 = 0, value2 = 0;
-    bool first = true;
-    bool second = true;
-
-    for (int r = 0; r < SIZE; r++)
-    {
-        for (int c = 0; c < SIZE; c++)
-        {
-            if (!Boxes[r][c] || Hidden[r][c])
-                continue;
-
-            if (first)
-            {
-                value1 = BoxesValues[r][c];
-                first = false;
-            }
-            else if (second)
-            {
-                value2 = BoxesValues[r][c];
-                commonDifference = value2 - value1;
-                second = false;
-            }
-            else if (value2 + commonDifference == BoxesValues[r][c])
-            {
-                value2 = BoxesValues[r][c];
-            }
-            else
-            {
-                return 0; // Not an AP
-            }
-        }
-    }
-
-    return 1;
-}
-
-int isGPCondition(int Boxes[][MAX_GRID], int BoxesValues[][MAX_GRID], int Hidden[][MAX_GRID], int SIZE)
-{
-    int commonRatio = 0, value1 = 0, value2 = 0;
-    bool first = true;
-    bool second = true;
-
-    for (int r = 0; r < SIZE; r++)
-    {
-        for (int c = 0; c < SIZE; c++)
-        {
-            if (!Boxes[r][c] || Hidden[r][c])
-                continue;
-
-            if (first)
-            {
-                value1 = BoxesValues[r][c];
-                if (!value1)
-                    return 0;
-                first = false;
-            }
-            else if (second)
-            {
-                value2 = BoxesValues[r][c];
-                if (!value2 || value2 % value1 != 0)
-                    return 0;                 // zero or non-integer ratio
-                commonRatio = value2 / value1;
-                second = false;
-            }
-            else if (value2 * commonRatio == BoxesValues[r][c])
-            {
-                value2 = BoxesValues[r][c];
-            }
-            else
-            {
-                return 0; // Not a GP
-            }
-        }
-    }
-
-    return 1;
-}
-
-int isHPCondition(int Boxes[][MAX_GRID], int BoxesValues[][MAX_GRID], int Hidden[][MAX_GRID], int SIZE)
-{
-    int value1 = 0, value2 = 0;
-    bool first = true;
-    bool second = true;
-
-    for (int r = 0; r < SIZE; r++)
-    {
-        for (int c = 0; c < SIZE; c++)
-        {
-            if (!Boxes[r][c] || Hidden[r][c])
-                continue;
-
-            if (first)
-            {
-                value1 = BoxesValues[r][c];
-                if (!value1)
-                    return 0;
-                first = false;
-            }
-            else if (second)
-            {
-                value2 = BoxesValues[r][c];
-                if (!value2)
-                    return 0;
-                second = false;
-            }
-            else
-            {
-                int value3 = BoxesValues[r][c];
-                if (!value3)
-                    return 0;
-
-                // 1/value1, 1/value2, 1/value3 must be an AP
-                if (2 * value1 * value3 == value2 * (value1 + value3))
-                {
-                    value1 = value2;
-                    value2 = value3;
-                }
-                else
-                {
-                    return 0; // Not an HP
-                }
-            }
-        }
-    }
-
-    return 1;
-}
-
-int congruenceModulo(int Boxes[][MAX_GRID], int BoxesValues[][MAX_GRID], int Hidden[][MAX_GRID], int SIZE, int mod)
-{
-    int firstValue = 0;
-    bool first = true;
-
-    if (mod <= 0)
-        return 0;
-
-    for (int r = 0; r < SIZE; r++)
-    {
-        for (int c = 0; c < SIZE; c++)
-        {
-            if (Boxes[r][c] && !Hidden[r][c])
-            {
-                if (first)
-                {
-                    firstValue = BoxesValues[r][c] % mod;
-                    first = false;
-                }
-                else if (BoxesValues[r][c] % mod != firstValue)
-                {
-                    return 0;
-                }
-            }
-        }
-    }
-
-    return !first;
-}
-
-int modOfNegativeNumbers(int number, int modulo)
-{
-    return ((number % modulo) + modulo) % modulo;
-}
-
-int subtractionCondition(int Boxes[][MAX_GRID], int BoxesValues[][MAX_GRID], int Hidden[][MAX_GRID], int SIZE)
-{
-    // first selected box is the one we subtract from, every other selected box gets subtracted.
-    // the game only ever selects two boxes for this, to keep the maths friendly.
-    int answer = 0;
-    bool first = true;
-
-    for (int r = 0; r < SIZE; r++)
-    {
-        for (int c = 0; c < SIZE; c++)
-        {
-            if (Boxes[r][c] && !Hidden[r][c])
-            {
-                if (first)
-                {
-                    answer = BoxesValues[r][c];
-                    first = false;
-                }
-                else
-                {
-                    answer -= BoxesValues[r][c];
-                }
-            }
-        }
-    }
-
-    return answer;
-}
-
-
-// Level generator
-
-int pickIndex(int count)
-{
-    return randomBelow(count);
-}
-
-// random number from 1 to maxValue
-int randomValue(int maxValue)
-{
-    return randomBelow(maxValue) + 1;
-}
-
-int gcdInt(int a, int b)
-{
-    while (b)
-    {
-        int t = a % b;
-        a = b;
-        b = t;
-    }
-    return a;
-}
-
-int lcmInt(int a, int b)
-{
-    return a / gcdInt(a, b) * b;
-}
-
-// row / column of the pos-th box of a line.
-// clueIndex 0 to size-1 is a row, size to 2*size-1 is a column.
-void lineCell(int size, int clueIndex, int pos, int &row, int &col)
-{
-    if (clueIndex < size)
-    {
-        row = clueIndex;
-        col = pos;
-    }
-    else
-    {
-        row = pos;
-        col = clueIndex - size;
-    }
-}
-
-// asks gp, hp, ap functions whether a sequence really is one.
-// The sequence is placed in the first row of a scratch grid, nothing else is marked.
-bool validProgression(ConditionType type, const int seq[], int length)
-{
-    int values[MAX_GRID][MAX_GRID] = {{0}};
-    int mask[MAX_GRID][MAX_GRID] = {{0}};
-    int none[MAX_GRID][MAX_GRID] = {{0}};
-
-    for (int i = 0; i < length; i++)
-    {
-        values[0][i] = seq[i];
-        mask[0][i] = 1;
-    }
-
-    if (type == COND_AP)
-        return isAPCondition(mask, values, none, MAX_GRID) == 1;
-    if (type == COND_GP)
-        return isGPCondition(mask, values, none, MAX_GRID) == 1;
-    if (type == COND_HP)
-        return isHPCondition(mask, values, none, MAX_GRID) == 1;
     return false;
 }
 
-// room for this many candidate progressions (each one is a row of MAX_GRID numbers)
-const int MAX_CANDIDATES = 1200;
+// ---------------------------------------------------------------- reading the grid
 
-// If seq is a valid progression (all numbers in 1..limit, and it has pinVal at pinPos when pinPos >= 0),
-// it is copied into out[count] and the new count is returned. Otherwise count is returned unchanged.
-int tryAddProgression(ConditionType type, const int seq[], int length, int limit, int pinPos, int pinVal, int out[][MAX_GRID], int count)
+void findCell(int size, int line, int position, int &row, int &col)
 {
-    if (count >= MAX_CANDIDATES)
-        return count;
-    for (int i = 0; i < length; i++)
-        if (seq[i] < 1 || seq[i] > limit)
-            return count;
-    if (pinPos >= 0 && seq[pinPos] != pinVal)
-        return count;
-    if (!validProgression(type, seq, length))
-        return count;
-
-    for (int i = 0; i < length; i++)
-        out[count][i] = seq[i];
-    return count + 1;
+    bool isRow = (line < size);
+    row = isRow ? line : position;
+    col = isRow ? position : line - size;
 }
 
-// Fills out with every whole-number progression of the given type and length and returns how many were found.
-// If pinPos >= 0 the progression must have pinVal at that position.
-int collectProgressions(ConditionType type, int length, int pinPos, int pinVal, int out[][MAX_GRID])
+bool clueUsesCell(const Puzzle &puzzle, int line, int row, int col)
 {
-    int count = 0;
-    int seq[MAX_GRID] = {0};
-    bool pinned = (pinPos >= 0);
+    if (line < 0)
+        return false;
 
-    if (type == COND_AP)
-    {
-        // a, a+d, a+2d ... (d may be negative so the sequence can also go down)
-        int limit = pinned ? 500 : 40;
-        for (int d = -4; d <= 4; d++)
-        {
-            if (d == 0)
-                continue;
-            for (int a = 1; a <= limit; a++)
-            {
-                for (int i = 0; i < length; i++)
-                    seq[i] = a + i * d;
-                count = tryAddProgression(type, seq, length, limit, pinPos, pinVal, out, count);
-            }
-        }
-    }
-    else if (type == COND_GP)
-    {
-        // a, a*q, a*q^2 ... with a whole-number ratio
-        for (int q = 2; q <= 3; q++)
-        {
-            for (int a = 1; a <= (pinned ? 999 : 6); a++)
-            {
-                int v = a;
-                for (int i = 0; i < length; i++)
-                {
-                    seq[i] = v;
-                    v *= q;
-                }
-                count = tryAddProgression(type, seq, length, 500, pinPos, pinVal, out, count);
-            }
-        }
-    }
-    else if (type == COND_HP)
-    {
-        // reciprocals of an AP: if t is an AP, then M/t (M = lcm of the terms) is a whole-number HP
-        int limit = pinned ? 500 : 420;
-        for (int d = -3; d <= 3; d++)
-        {
-            if (d == 0)
-                continue;
-            for (int a = 1; a <= 14; a++)
-            {
-                int terms[MAX_GRID] = {0};
-                bool ok = true;
-                int m = 1;
-                for (int i = 0; i < length; i++)
-                {
-                    terms[i] = a + i * d;
-                    if (terms[i] < 1 || terms[i] > 14)
-                        ok = false;
-                }
-                if (!ok)
-                    continue;
-                for (int i = 0; i < length; i++)
-                    m = lcmInt(m, terms[i]);
-                for (int i = 0; i < length; i++)
-                    seq[i] = m / terms[i];
-                count = tryAddProgression(type, seq, length, limit, pinPos, pinVal, out, count);
-            }
-        }
-    }
+    const Clue &clue = puzzle.clues[line];
+    bool isRow = (line < puzzle.size);
+    bool sameLine = isRow ? (row == line) : (col == line - puzzle.size);
+    int position = isRow ? col : row;
 
-    return count;
+    return sameLine && position >= clue.start && position < clue.start + clue.length;
 }
 
-// writes a sequence into a row / column of the solution and marks the whole line as the condition
-void applyProgression(Level &level, int clueIndex, ConditionType type, const int seq[])
+int shownValue(const Cell &cell)
 {
-    int size = level.size;
-    LineClue &clue = level.clues[clueIndex];
+    return cell.isHidden ? cell.typed : cell.answer;
+}
 
-    clue.type = type;
-    clue.target = 0;
+bool isLineSatisfied(const Puzzle &puzzle, int line)
+{
+    const Clue &clue = puzzle.clues[line];
+    int values[MAX_GRID] = {0};
 
-    for (int i = 0; i < size; i++)
+    for (int i = 0; i < clue.length; i++)
     {
-        int r, c;
-        lineCell(size, clueIndex, i, r, c);
-        level.solution[r][c] = seq[i];
-        clue.mask[r][c] = 1;
+        int row, col;
+        findCell(puzzle.size, line, clue.start + i, row, col);
+        values[i] = shownValue(puzzle.cells[row][col]);
+        if (values[i] < 0)
+            return false; // an empty box
+    }
+
+    return clueHolds(clue, values, clue.length);
+}
+
+bool isPuzzleSolved(const Puzzle &puzzle)
+{
+    for (int line = 0; line < 2 * puzzle.size; line++)
+        if (!isLineSatisfied(puzzle, line))
+            return false;
+    return true;
+}
+
+// ---------------------------------------------------------------- generator
+
+// the answers of one whole line
+void readLine(const Puzzle &puzzle, int line, int values[])
+{
+    for (int i = 0; i < puzzle.size; i++)
+    {
+        int row, col;
+        findCell(puzzle.size, line, i, row, col);
+        values[i] = puzzle.cells[row][col].answer;
     }
 }
 
-// Tries AP, GP and HP (starting from a random one) on a single row / column.
-// Returns true if one was placed.
-bool placeOneProgression(Level &level, int clueIndex, int pinPos, int pinVal)
+// Builds a random progression with small terms, easy to check in your head
+void makeProgression(ClueType type, int terms[], int length)
 {
-    static int candidates[MAX_CANDIDATES][MAX_GRID];   // static: too big to sit comfortably on the stack
-    const ConditionType types[3] = {COND_AP, COND_GP, COND_HP};
-
-    int start = pickIndex(3);
-    for (int t = 0; t < 3; t++)
+    if (type == CLUE_AP)
     {
-        ConditionType type = types[(start + t) % 3];
-        int count = collectProgressions(type, level.size, pinPos, pinVal, candidates);
-        if (count > 0)
+        int step = randomBetween(1, 3) * (randomBetween(0, 1) ? 1 : -1);
+        int first = randomBetween(1, 10);
+        if (step < 0)
+            first -= step * (length - 1); // keeps every term positive
+        for (int i = 0; i < length; i++)
+            terms[i] = first + i * step;
+    }
+    else if (type == CLUE_GP)
+    {
+        int term = (length > 5) ? 1 : randomBetween(1, 3); // largest term is 64
+        for (int i = 0; i < length; i++, term *= 2)
+            terms[i] = term;
+    }
+}
+
+// Writes a progression into a line, but only if it agrees with the boxes already fixed
+bool tryPlaceProgression(Puzzle &puzzle, int line, ClueType type, bool fixedCells[][MAX_GRID])
+{
+    int terms[MAX_GRID];
+    makeProgression(type, terms, puzzle.size);
+
+    int row, col;
+    for (int i = 0; i < puzzle.size; i++)
+    {
+        findCell(puzzle.size, line, i, row, col);
+        if (fixedCells[row][col] && puzzle.cells[row][col].answer != terms[i])
+            return false;
+    }
+
+    for (int i = 0; i < puzzle.size; i++)
+    {
+        findCell(puzzle.size, line, i, row, col);
+        puzzle.cells[row][col].answer = terms[i];
+        fixedCells[row][col] = true;
+    }
+    puzzle.clues[line] = {type, 0, puzzle.size};
+    return true;
+}
+
+// Intermediate and Hard: one column and a few rows become AP / GP lines
+void placeProgressions(Puzzle &puzzle)
+{
+    bool fixedCells[MAX_GRID][MAX_GRID] = {};
+    int size = puzzle.size;
+
+    int column = size + randomBetween(0, size - 1);
+    tryPlaceProgression(puzzle, column, ClueType(randomBetween(CLUE_AP, CLUE_GP)), fixedCells);
+
+    int rowsPlaced = 0;
+    for (int attempt = 0; attempt < 500 && rowsPlaced < size / 2; attempt++)
+    {
+        int row = randomBetween(0, size - 1);
+        if (puzzle.clues[row].type != CLUE_NONE)
+            continue;
+
+        if (tryPlaceProgression(puzzle, row, ClueType(randomBetween(CLUE_AP, CLUE_GP)), fixedCells))
+            rowsPlaced++;
+    }
+}
+
+// Tries to give a line a clue of the wanted type, using the numbers already in it.
+// Returns false if no group of boxes in the line suits that type.
+bool tryMakeClue(Puzzle &puzzle, int line, ClueType type)
+{
+    int v[MAX_GRID];
+    readLine(puzzle, line, v);
+    int size = puzzle.size;
+
+    // a sum uses 3 boxes, a product 2 or 3, everything else 2
+    int length = (type == CLUE_SUM) ? 3 : (type == CLUE_PRODUCT) ? randomBetween(2, 3) : 2;
+
+    int firstStart = randomBetween(0, size - length);
+    for (int t = 0; t <= size - length; t++)
+    {
+        Clue clue = {type, (firstStart + t) % (size - length + 1), length};
+        int a = v[clue.start], b = v[clue.start + 1];
+        bool suits = true;
+
+        if (type == CLUE_SUM)
         {
-            applyProgression(level, clueIndex, type, candidates[pickIndex(count)]);
+            for (int i = 0; i < length; i++)
+                clue.target += v[clue.start + i];
+        }
+        else if (type == CLUE_PRODUCT)
+        {
+            clue.target = 1;
+            for (int i = 0; i < length; i++)
+                clue.target *= v[clue.start + i];
+            suits = clue.target <= 100; // keeps the mental maths friendly
+        }
+        else if (type == CLUE_QUOTIENT)
+        {
+            suits = a % b == 0 && a / b >= 2;
+            clue.target = a / b;
+        }
+        else if (type == CLUE_DIFFERENCE)
+        {
+            suits = a > b;
+            clue.target = a - b;
+        }
+        else if (type == CLUE_CONGRUENCE)
+        {
+            clue.modulus = randomBetween(2, 5);
+            while (clue.modulus > 1 && (a - b) % clue.modulus != 0)
+                clue.modulus--;
+            suits = clue.modulus > 1;
+            if (suits)
+                clue.target = a % clue.modulus;
+        }
+        else if (type == CLUE_DERIVATIVE)
+        {
+            clue.point = randomBetween(1, 2);
+            clue.target = derivativeAt(a, b, clue.point);
+            suits = a <= 12 && b <= 12;
+        }
+        else if (type == CLUE_INTEGRAL)
+        {
+            clue.point = 2; // the integral is then simply 2a + 2b
+            clue.target = integralUpTo(a, b, clue.point);
+            suits = a <= 12 && b <= 12;
+        }
+
+        if (suits)
+        {
+            puzzle.clues[line] = clue;
             return true;
         }
     }
     return false;
 }
 
-// Intermediate: one column and a couple of rows become AP / GP / HP lines.
-// The column is made first, then every progression row is fitted through the box where it crosses that column.
-void placeProgressions(Level &level)
+// Every line without a clue gets one. Hard is guaranteed at least one
+// congruence, one derivative and one integral; returns false if that failed.
+bool placeOtherClues(Puzzle &puzzle)
 {
-    int size = level.size;
+    int freeLines[2 * MAX_GRID];
+    int freeCount = 0;
+    for (int line = 0; line < 2 * puzzle.size; line++)
+        if (puzzle.clues[line].type == CLUE_NONE)
+            freeLines[freeCount++] = line;
 
-    int progressionColumn = pickIndex(size);
-    bool columnPlaced = placeOneProgression(level, size + progressionColumn, -1, 0);
+    shuffle(freeLines, freeLines + freeCount, randomEngine);
 
-    int rowsWanted = size / 2; // 2 rows on the 5x5 grid
-    int rowsPlaced = 0;
+    const ClueType arithmetic[] = {CLUE_SUM, CLUE_PRODUCT, CLUE_QUOTIENT, CLUE_DIFFERENCE};
+    const ClueType newTopics[] = {CLUE_CONGRUENCE, CLUE_DERIVATIVE, CLUE_INTEGRAL};
+    bool hard = (puzzle.difficulty == HARD);
 
-    for (int attempt = 0; attempt < 60 && rowsPlaced < rowsWanted; attempt++)
+    for (int i = 0; i < freeCount; i++)
     {
-        int row = pickIndex(size);
-        if (level.clues[row].type != COND_NONE)
-            continue;
+        int line = freeLines[i];
 
-        int pinPos = columnPlaced ? progressionColumn : -1;
-        int pinVal = columnPlaced ? level.solution[row][progressionColumn] : 0;
-
-        if (placeOneProgression(level, row, pinPos, pinVal))
-            rowsPlaced++;
-    }
-}
-
-// Every kind of condition keeps a list of (start, length) places where it fits in a line.
-// slot 0 = sum, 1 = multiply, 2 = division, 3 = subtraction
-const int MAX_OPTIONS = 2 * MAX_GRID;
-
-void addOption(int optStart[][MAX_OPTIONS], int optLength[][MAX_OPTIONS], int optCount[], int slot, int start, int length)
-{
-    optStart[slot][optCount[slot]] = start;
-    optLength[slot][optCount[slot]] = length;
-    optCount[slot]++;
-}
-
-// Gives a row / column one of: sum, multiplication, division, subtraction.
-// Only conditions that really work for the numbers in that line are allowed.
-void chooseArithmeticClue(Level &level, int clueIndex)
-{
-    int size = level.size;
-    int v[MAX_GRID] = {0};
-    for (int i = 0; i < size; i++)
-    {
-        int r, c;
-        lineCell(size, clueIndex, i, r, c);
-        v[i] = level.solution[r][c];
-    }
-
-    int optStart[4][MAX_OPTIONS];
-    int optLength[4][MAX_OPTIONS];
-    int optCount[4] = {0, 0, 0, 0};
-
-    // sum always uses the whole line
-    addOption(optStart, optLength, optCount, 0, 0, size);
-
-    for (int start = 0; start < size; start++)
-    {
-        // multiplication of 2 or 3 neighbouring boxes (kept small so it stays friendly)
-        for (int len = 2; len <= 3 && start + len <= size; len++)
+        if (hard && i < 3)
         {
-            int product = 1;
-            for (int k = 0; k < len; k++)
-                product *= v[start + k];
-            if (product <= 400)
-                addOption(optStart, optLength, optCount, 1, start, len);
-        }
-
-        if (start + 2 <= size)
-        {
-            int a = v[start];
-            int b = v[start + 1];
-
-            // division: exact, and the answer is at least 2
-            if (b != 0 && a % b == 0 && a / b >= 2)
-                addOption(optStart, optLength, optCount, 2, start, 2);
-
-            // subtraction: first minus second, never negative or zero
-            if (a > b)
-                addOption(optStart, optLength, optCount, 3, start, 2);
-        }
-    }
-
-    // pick one of the possible kinds first (so sum doesn't drown out the others), then a place for it
-    int usable[4];
-    int usableCount = 0;
-    for (int s = 0; s < 4; s++)
-        if (optCount[s] > 0)
-            usable[usableCount++] = s;
-
-    int slot = usable[pickIndex(usableCount)];
-    int pick = pickIndex(optCount[slot]);
-    int segStart = optStart[slot][pick];
-    int segLength = optLength[slot][pick];
-
-    LineClue &clue = level.clues[clueIndex];
-    for (int k = 0; k < segLength; k++)
-    {
-        int r, c;
-        lineCell(size, clueIndex, segStart + k, r, c);
-        clue.mask[r][c] = 1;
-    }
-
-    // the target comes straight from the condition functions, run on the full solution
-    if (slot == 0)
-    {
-        clue.type = COND_SUM;
-        clue.target = sumCondition(clue.mask, level.solution, level.noHidden, size);
-    }
-    else if (slot == 1)
-    {
-        clue.type = COND_MULTIPLY;
-        clue.target = mulitplyCondition(clue.mask, level.solution, level.noHidden, size);
-    }
-    else if (slot == 2)
-    {
-        clue.type = COND_DIVISION;
-        clue.target = divisionCondition(clue.mask, level.solution, level.noHidden, size);
-    }
-    else
-    {
-        clue.type = COND_SUBTRACTION;
-        clue.target = subtractionCondition(clue.mask, level.solution, level.noHidden, size);
-    }
-}
-
-// selects the first box the player still has to fill, or (-1, -1) if there is none
-void selectFirstHidden(Level &level)
-{
-    level.selectedRow = -1;
-    level.selectedCol = -1;
-
-    for (int r = 0; r < level.size; r++)
-    {
-        for (int c = 0; c < level.size; c++)
-        {
-            if (level.hidden[r][c])
-            {
-                level.selectedRow = r;
-                level.selectedCol = c;
-                return;
-            }
-        }
-    }
-}
-
-void generateLevel(Level &level, const string &difficulty)
-{
-    int size = gridDimensions(difficulty);
-    if (size > MAX_GRID)
-        size = MAX_GRID;
-
-    bool intermediate = (difficulty != "simple");
-    int maxValue = intermediate ? 12 : 9;
-
-    for (int attempt = 0; attempt < 100; attempt++)
-    {
-        level = Level{};
-        level.size = size;
-        level.selectedRow = -1;
-        level.selectedCol = -1;
-        level.hintsLeft = 3;
-
-        // 1) random numbers for the whole grid
-        for (int r = 0; r < size; r++)
-        {
-            for (int c = 0; c < size; c++)
-            {
-                level.solution[r][c] = randomValue(maxValue);
-                level.entered[r][c] = -1;
-            }
-        }
-
-        // 2) Intermediate: some lines become AP / GP / HP lines (they rewrite those lines of the grid)
-        if (intermediate)
-            placeProgressions(level);
-
-        // 3) everything else gets sum / multiplication / division / subtraction
-        for (int c = 0; c < 2 * size; c++)
-            if (level.clues[c].type == COND_NONE)
-                chooseArithmeticClue(level, c);
-
-        // 4) choose which boxes the player has to fill
-        hideCells(level.hidden, size);
-
-        // a hidden box that no condition touches could be anything, so just show it
-        int hiddenCount = 0;
-        for (int r = 0; r < size; r++)
-        {
-            for (int c = 0; c < size; c++)
-            {
-                bool covered = false;
-                for (int k = 0; k < 2 * size; k++)
-                    if (level.clues[k].mask[r][c])
-                        covered = true;
-
-                if (level.hidden[r][c] && !covered)
-                    level.hidden[r][c] = 0;
-
-                if (level.hidden[r][c])
-                    hiddenCount++;
-            }
-        }
-
-        if (hiddenCount >= 2)
-            break;
-    }
-
-    selectFirstHidden(level);
-    level.solved = levelComplete(level);
-}
-
-
-// Checking answers
-
-bool lineSatisfied(const Level &level, int clueIndex)
-{
-    int size = level.size;
-    const LineClue &clue = level.clues[clueIndex];
-
-    // The condition functions take plain int arrays, so give them copies
-    int mask[MAX_GRID][MAX_GRID];
-    int values[MAX_GRID][MAX_GRID];
-    int none[MAX_GRID][MAX_GRID] = {{0}};
-
-    for (int r = 0; r < MAX_GRID; r++)
-    {
-        for (int c = 0; c < MAX_GRID; c++)
-        {
-            mask[r][c] = clue.mask[r][c];
-            values[r][c] = level.hidden[r][c] ? level.entered[r][c] : level.solution[r][c];
-
-            // a box in this condition that is still empty means the line can't be satisfied yet
-            if (mask[r][c] && level.hidden[r][c] && level.entered[r][c] < 0)
+            if (!tryMakeClue(puzzle, line, newTopics[i]))
                 return false;
+            continue;
         }
-    }
 
-    switch (clue.type)
-    {
-    case COND_SUM:
-        return sumCondition(mask, values, none, size) == clue.target;
-
-    case COND_MULTIPLY:
-        return mulitplyCondition(mask, values, none, size) == clue.target;
-
-    case COND_DIVISION:
-    {
-        // must divide exactly, no sneaky rounding
-        int taken = 0, first = 0, second = 0;
-        for (int r = 0; r < size; r++)
+        // try random types until one suits (a sum always does)
+        while (true)
         {
-            for (int c = 0; c < size; c++)
-            {
-                if (mask[r][c])
-                {
-                    if (taken == 0) first = values[r][c];
-                    else second = values[r][c];
-                    taken++;
-                }
-            }
+            bool useNewTopic = hard && randomBetween(0, 1);
+            ClueType type = useNewTopic ? newTopics[randomBetween(0, 2)] : arithmetic[randomBetween(0, 3)];
+            if (tryMakeClue(puzzle, line, type))
+                break;
         }
-        if (second == 0 || first % second != 0)
-            return false;
-        return divisionCondition(mask, values, none, size) == clue.target;
     }
-
-    case COND_SUBTRACTION:
-        return subtractionCondition(mask, values, none, size) == clue.target;
-
-    case COND_AP:
-        return isAPCondition(mask, values, none, size) == 1;
-
-    case COND_GP:
-        return isGPCondition(mask, values, none, size) == 1;
-
-    case COND_HP:
-        return isHPCondition(mask, values, none, size) == 1;
-
-    case COND_NONE:
-        break;
-    }
-
-    return false;
-}
-
-bool levelComplete(const Level &level)
-{
-    for (int c = 0; c < 2 * level.size; c++)
-        if (!lineSatisfied(level, c))
-            return false;
     return true;
 }
 
-
-// Player actions (the GUI calls these)
-
-void enterDigit(Level &level, int digit)
+// Can the blanks be worked out one at a time? A blank can be worked out when some clue
+// has no other blank left. A congruence allows many numbers, so it only counts for a box
+// that no other clue uses.
+bool solvableStepByStep(const Puzzle &puzzle)
 {
-    int r = level.selectedRow;
-    int c = level.selectedCol;
-    if (level.solved || r < 0 || !level.hidden[r][c])
-        return;
-
-    int current = level.entered[r][c];
-    int next = (current < 0) ? digit : current * 10 + digit;
-
-    if (next > 999)
-        return;
-
-    level.entered[r][c] = next;
-    level.solved = levelComplete(level);
-    if (level.solved)
+    bool blank[MAX_GRID][MAX_GRID];
+    int blanksLeft = 0;
+    for (int r = 0; r < puzzle.size; r++)
     {
-        level.selectedRow = -1;
-        level.selectedCol = -1;
-    }
-}
-
-void eraseDigit(Level &level)
-{
-    int r = level.selectedRow;
-    int c = level.selectedCol;
-    if (level.solved || r < 0 || !level.hidden[r][c])
-        return;
-
-    int current = level.entered[r][c];
-    if (current < 0)
-        return;
-
-    level.entered[r][c] = (current < 10) ? -1 : current / 10;
-}
-
-// moves the selection in a direction, skipping boxes that are already shown
-void moveSelection(Level &level, int rowStep, int colStep)
-{
-    int size = level.size;
-    if (level.solved || level.selectedRow < 0)
-        return;
-
-    int row = level.selectedRow + rowStep;
-    int col = level.selectedCol + colStep;
-
-    while (row >= 0 && row < size && col >= 0 && col < size)
-    {
-        if (level.hidden[row][col])
+        for (int c = 0; c < puzzle.size; c++)
         {
-            level.selectedRow = row;
-            level.selectedCol = col;
-            return;
+            blank[r][c] = puzzle.cells[r][c].isHidden;
+            blanksLeft += blank[r][c];
         }
-        row += rowStep;
-        col += colStep;
     }
+
+    bool progress = true;
+    while (progress)
+    {
+        progress = false;
+        for (int line = 0; line < 2 * puzzle.size; line++)
+        {
+            const Clue &clue = puzzle.clues[line];
+            int count = 0, row = 0, col = 0;
+            for (int i = 0; i < clue.length; i++)
+            {
+                int r, c;
+                findCell(puzzle.size, line, clue.start + i, r, c);
+                if (blank[r][c])
+                {
+                    count++;
+                    row = r;
+                    col = c;
+                }
+            }
+            if (count != 1)
+                continue;
+
+            bool usedTwice = clueUsesCell(puzzle, row, row, col) && clueUsesCell(puzzle, puzzle.size + col, row, col);
+            if (clue.type == CLUE_CONGRUENCE && usedTwice)
+                continue;
+
+            blank[row][col] = false;
+            blanksLeft--;
+            progress = true;
+        }
+    }
+    return blanksLeft == 0;
 }
 
-// Enter / Tab: jump to the next box the player has to fill (row by row, wrapping around)
-void selectNextHidden(Level &level)
+int countBlanks(const Puzzle &puzzle, int line)
 {
-    int size = level.size;
+    int count = 0;
+    for (int r = 0; r < puzzle.size; r++)
+        for (int c = 0; c < puzzle.size; c++)
+            count += puzzle.cells[r][c].isHidden && clueUsesCell(puzzle, line, r, c);
+    return count;
+}
+
+// Blanks out boxes: first one for every clue, then more until about 40% are blank.
+// Returns false if some clue could not get one.
+bool hideCells(Puzzle &puzzle)
+{
+    int size = puzzle.size;
     int total = size * size;
-    int current = (level.selectedRow < 0) ? -1 : level.selectedRow * size + level.selectedCol;
+    int positions[MAX_GRID * MAX_GRID];
+    for (int i = 0; i < total; i++)
+        positions[i] = i;
+    shuffle(positions, positions + total, randomEngine);
 
-    for (int step = 1; step <= total; step++)
+    int hiddenCount = 0;
+    for (int pass = 0; pass < 2; pass++)
     {
-        int i = (current + step) % total;
-        int r = i / size;
-        int c = i % size;
-        if (level.hidden[r][c])
+        for (int i = 0; i < total; i++)
         {
-            level.selectedRow = r;
-            level.selectedCol = c;
+            int row = positions[i] / size;
+            int col = positions[i] % size;
+            Cell &cell = puzzle.cells[row][col];
+            bool inRow = clueUsesCell(puzzle, row, row, col);
+            bool inColumn = clueUsesCell(puzzle, size + col, row, col);
+
+            bool wanted = (pass == 0) ? (inRow && countBlanks(puzzle, row) == 0) || (inColumn && countBlanks(puzzle, size + col) == 0)
+                                      : (inRow || inColumn) && hiddenCount < total * 2 / 5;
+            if (cell.isHidden || !wanted)
+                continue;
+
+            cell.isHidden = true;
+            if (solvableStepByStep(puzzle))
+                hiddenCount++;
+            else
+                cell.isHidden = false; // this one would make it too hard
+        }
+    }
+
+    for (int line = 0; line < 2 * size; line++)
+        if (countBlanks(puzzle, line) == 0)
+            return false;
+    return true;
+}
+
+// selects the first hidden box at or after `from`, wrapping around
+void selectHiddenFrom(Puzzle &puzzle, int from)
+{
+    int total = puzzle.size * puzzle.size;
+    for (int step = 0; step < total; step++)
+    {
+        int i = (from + step) % total;
+        if (puzzle.cells[i / puzzle.size][i % puzzle.size].isHidden)
+        {
+            puzzle.selectedRow = i / puzzle.size;
+            puzzle.selectedCol = i % puzzle.size;
             return;
         }
     }
+    puzzle.selectedRow = puzzle.selectedCol = -1;
 }
 
-bool useHint(Level &level)
+void generatePuzzle(Puzzle &puzzle, Difficulty difficulty)
 {
-    if (level.solved || level.hintsLeft <= 0)
-        return false;
-
-    int size = level.size;
-    int tr = level.selectedRow;
-    int tc = level.selectedCol;
-
-    // reveal the selected box, or a random hidden one if nothing is selected
-    if (tr < 0 || !level.hidden[tr][tc])
+    bool ready = false;
+    while (!ready)
     {
-        int optRow[MAX_CELLS];
-        int optCol[MAX_CELLS];
-        int optionCount = 0;
-        for (int r = 0; r < size; r++)
-        {
-            for (int c = 0; c < size; c++)
-            {
-                if (level.hidden[r][c])
-                {
-                    optRow[optionCount] = r;
-                    optCol[optionCount] = c;
-                    optionCount++;
-                }
-            }
-        }
+        puzzle = Puzzle{};
+        puzzle.difficulty = difficulty;
+        puzzle.size = (difficulty == SIMPLE) ? 3 : (difficulty == INTERMEDIATE) ? 5 : 7;
+        int largest = (difficulty == SIMPLE) ? 9 : 10;
 
-        if (optionCount == 0)
-            return false;
+        for (int r = 0; r < puzzle.size; r++)
+            for (int c = 0; c < puzzle.size; c++)
+                puzzle.cells[r][c].answer = randomBetween(1, largest);
 
-        int pick = pickIndex(optionCount);
-        tr = optRow[pick];
-        tc = optCol[pick];
+        if (difficulty != SIMPLE)
+            placeProgressions(puzzle); // these rewrite some lines, so they go first
+
+        ready = placeOtherClues(puzzle) && hideCells(puzzle);
     }
 
-    level.hidden[tr][tc] = 0;
-    level.hinted[tr][tc] = 1;
-    level.entered[tr][tc] = -1;
-    level.hintsLeft--;
+    selectHiddenFrom(puzzle, 0);
+}
 
-    // the revealed box can't stay selected, move on to the first one that is still hidden
-    if (level.selectedRow == tr && level.selectedCol == tc)
-        selectFirstHidden(level);
+// ---------------------------------------------------------------- score
 
-    level.solved = levelComplete(level);
-    if (level.solved)
+// Start from 500 (Simple), 1000 (Intermediate) or 2000 (Hard), lose 1 point per second and 100 per hint.
+int calculateScore(Difficulty difficulty, int seconds, int hintsUsed)
+{
+    int start = (difficulty == SIMPLE) ? 500 : (difficulty == INTERMEDIATE) ? 1000 : 2000;
+    return max(50, start - seconds - 100 * hintsUsed); // solving is always worth something
+}
+
+// ---------------------------------------------------------------- player actions
+
+// the box being typed in, or nullptr if there is none
+Cell *selectedCell(Puzzle &puzzle)
+{
+    if (puzzle.solved || puzzle.selectedRow < 0)
+        return nullptr;
+    return &puzzle.cells[puzzle.selectedRow][puzzle.selectedCol];
+}
+
+void checkSolved(Puzzle &puzzle)
+{
+    puzzle.solved = isPuzzleSolved(puzzle);
+    if (puzzle.solved)
+        puzzle.selectedRow = puzzle.selectedCol = -1;
+}
+
+void enterDigit(Puzzle &puzzle, int digit)
+{
+    Cell *cell = selectedCell(puzzle);
+    if (!cell || !cell->isHidden) // a revealed box cannot be typed over
+        return;
+
+    int next = (cell->typed < 0) ? digit : cell->typed * 10 + digit;
+    if (next <= 999)
     {
-        level.selectedRow = -1;
-        level.selectedCol = -1;
+        cell->typed = next;
+        checkSolved(puzzle);
     }
+}
 
-    return true;
+void eraseDigit(Puzzle &puzzle)
+{
+    Cell *cell = selectedCell(puzzle);
+    if (!cell || !cell->isHidden || cell->typed < 0)
+        return;
+
+    cell->typed = (cell->typed < 10) ? -1 : cell->typed / 10;
+    checkSolved(puzzle);
+}
+
+// Arrow keys. Left / Right go through the blanks row by row, Up / Down column by column.
+// Both carry on into the next line and wrap around, so every blank can be reached.
+void moveSelection(Puzzle &puzzle, int rowStep, int colStep)
+{
+    if (!selectedCell(puzzle))
+        return;
+
+    int size = puzzle.size;
+    int total = size * size;
+    bool sideways = (colStep != 0);
+    int step = rowStep + colStep; // +1 = forwards, -1 = backwards
+
+    int row = puzzle.selectedRow, col = puzzle.selectedCol;
+    int i = sideways ? row * size + col : col * size + row;
+
+    do
+    {
+        i = (i + step + total) % total;
+        row = sideways ? i / size : i % size;
+        col = sideways ? i % size : i / size;
+    } while (!puzzle.cells[row][col].isHidden); // stops at the next blank
+
+    puzzle.selectedRow = row;
+    puzzle.selectedCol = col;
+}
+
+// Enter / Tab
+void selectNextHidden(Puzzle &puzzle)
+{
+    if (selectedCell(puzzle))
+        selectHiddenFrom(puzzle, puzzle.selectedRow * puzzle.size + puzzle.selectedCol + 1);
+}
+
+// reveals the selected box, which stays selected so the player can see its value
+void useHint(Puzzle &puzzle)
+{
+    Cell *cell = selectedCell(puzzle);
+    if (!cell || puzzle.hintsLeft <= 0)
+        return;
+
+    cell->isHidden = false;
+    cell->wasHinted = true;
+    puzzle.hintsLeft--;
+    checkSolved(puzzle);
 }
