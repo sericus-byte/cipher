@@ -1,9 +1,9 @@
 #include <string>
 #include <raylib.h>
-#include "functions/functions.h"  // puzzle rules
-#include "functions/gui.h"        // drawing + input
+#include "functions/functions.h"  // puzzle rules & logic
+#include "functions/gui.h"        // GUI, handles drawing the screen & inputs
 #include "externalLibraries/latex_view.h" // LaTeX drawing
-#include "functions/save.h"       // remembering difficulty and best scores
+#include "functions/save.h"       // handling scores & files
 using namespace std;
 
 // Different screens of the game
@@ -35,6 +35,61 @@ struct Game
     GameRecord history[HISTORY_SHOWN]; // read when the Score History screen is opened
     int historyCount = 0;
 };
+
+// ---------------------------------------------------------------- function declarations
+
+// where the buttons are
+Rectangle stackedButton(int i, float top);
+Rectangle menuButton(int i);
+Rectangle difficultyButton(int i);
+float barLeft(const Puzzle &puzzle);
+float barRight(const Puzzle &puzzle);
+Rectangle hintButton(const Puzzle &puzzle);
+Rectangle newButton(const Puzzle &puzzle);
+Rectangle arrowButton(const Puzzle &puzzle);
+Rectangle backButton();
+
+// reacting to the player
+void newPuzzle(Game &game, Difficulty difficulty);
+void updateScore(Game &game);
+void startGame(Game &game);
+void updateMainMenu(Game &game);
+void update(Game &game);
+
+// drawing
+string clockText(int seconds);
+void drawHeader(const Game &game);
+void drawHighestScore(const SaveData &save);
+void drawScoreHistory(const Game &game);
+void drawInfoScreen(const string &title, const string &line1, const string &line2);
+void draw(const Game &game);
+
+
+
+int main()
+{
+    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI); // HIGHDPI = sharp on Retina screens
+    InitWindow(SCREEN_W, SCREEN_H, "Cipher Game, Instigate the nerves of minds.");
+    SetTargetFPS(60);
+    startLatex();
+
+    Game game;
+    game.save = loadGame();
+
+    while (!WindowShouldClose())
+    {
+        update(game);
+        tidyLatexCache();
+
+        BeginDrawing();
+        draw(game);
+        EndDrawing();
+    }
+
+    stopLatex();
+    CloseWindow();
+    return 0;
+}
 
 // ---------------------------------------------------------------- where the buttons are
 
@@ -288,29 +343,4 @@ void draw(const Game &game)
 
     if (game.screen != MAIN_MENU && game.screen != GAME_SCREEN) // the game screen has its arrow
         drawButton(backButton(), "Main Menu", 22, false);
-}
-
-int main()
-{
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI); // HIGHDPI = sharp on Retina screens
-    InitWindow(SCREEN_W, SCREEN_H, "Cipher Game, Instigate the nerves of minds.");
-    SetTargetFPS(60);
-    startLatex();
-
-    Game game;
-    game.save = loadGame();
-
-    while (!WindowShouldClose())
-    {
-        update(game);
-        tidyLatexCache();
-
-        BeginDrawing();
-        draw(game);
-        EndDrawing();
-    }
-
-    stopLatex();
-    CloseWindow();
-    return 0;
 }
