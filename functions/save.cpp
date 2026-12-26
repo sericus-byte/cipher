@@ -1,4 +1,5 @@
 #include <ctime>
+#include <iomanip>
 #include <fstream>
 #include <sstream>
 #include "save.h"
@@ -14,11 +15,9 @@ SaveData loadGame()
     SaveData read;
 
     // use the file only if the numbers are there and make sense
-    if (file >> read.lastDifficulty >> read.bestScore[0] >> read.bestScore[1] &&
+    if (file >> read.lastDifficulty >> read.bestScore[0] >> read.bestScore[1] >> read.bestScore[2] &&
         read.lastDifficulty >= -1 && read.lastDifficulty <= 2)
     {
-        if (!(file >> read.bestScore[2]))
-            read.bestScore[2] = 0; // a file saved before Hard existed
         data = read;
     }
 
@@ -28,7 +27,7 @@ SaveData loadGame()
 void saveGame(const SaveData &data)
 {
     ofstream file(SAVE_FILE);
-    file << data.lastDifficulty << ' ' << data.bestScore[0] << ' ' << data.bestScore[1] << ' ' << data.bestScore[2] << '\n';
+    file << data.lastDifficulty << ' ' << data.bestScore[0] << ' ' << data.bestScore[1] << ' ' << data.bestScore[2] << endl;
 }
 
 // HISTORY_FILE (also set by CMakeLists.txt) has one solved puzzle per line:
@@ -37,13 +36,11 @@ void saveGame(const SaveData &data)
 void addToHistory(GameRecord record)
 {
     time_t now = time(nullptr);
-    char date[11], clock[6];
-    strftime(date, sizeof date, "%Y-%m-%d", localtime(&now));
-    strftime(clock, sizeof clock, "%H:%M", localtime(&now));
 
     ofstream file(HISTORY_FILE, ios::app); // app = add to the end
-    file << date << ' ' << clock << ' ' << record.difficulty << ' ' << record.seconds << ' '
-         << record.hintsUsed << ' ' << record.score << '\n';
+    file << put_time(localtime(&now), "%Y-%m-%d %H:%M") << ' ' // If time is needed in 12 hour format %I:%M %p
+         << record.difficulty << ' ' << record.seconds << ' ' // localtime() only takes pointer
+         << record.hintsUsed << ' ' << record.score << endl;
 }
 
 int loadHistory(GameRecord recent[HISTORY_SHOWN])
