@@ -6,6 +6,7 @@
 #include <string>
 #include <raylib.h>
 #include "functions.h"
+using namespace std;
 
 constexpr int SCREEN_W = 1280;
 constexpr int SCREEN_H = 832;
@@ -28,13 +29,13 @@ namespace Theme
 bool isClicked(Rectangle area);
 
 // text is written in bold sans-serif
-std::string boldText(const std::string &text);
+string boldText(const string &text);
 
 // filled = black pill with white text, otherwise white pill with a border
-void drawButton(Rectangle area, const std::string &label, int fontSize, bool filled, bool enabled = true);
+void drawButton(Rectangle area, const string &label, int fontSize, bool filled, bool enabled = true);
 
 // LaTeX drawn centred on the screen with its middle at height y
-void drawCenteredLatex(const std::string &code, float y, int fontSize, Color color);
+void drawCenteredLatex(const string &code, float y, int fontSize, Color color);
 
 // Puzzle screen
 void handlePuzzleInput(Puzzle &puzzle);
