@@ -1,5 +1,7 @@
 #include <string>
 #include <raylib.h>
+#include <algorithm>
+#include <rlgl.h>
 #include "functions/functions.h"  // puzzle rules & logic
 #include "functions/gui.h"        // GUI, handles drawing the screen & inputs
 #include "externalLibraries/latex_view.h" // LaTeX drawing
@@ -36,7 +38,6 @@ struct Game
     int historyCount = 0;
 };
 
-// ---------------------------------------------------------------- function declarations
 
 // where the buttons are
 Rectangle stackedButton(int i, float top);
@@ -68,7 +69,7 @@ void draw(const Game &game);
 
 int main()
 {
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI); // HIGHDPI = sharp on Retina screens
+    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI | FLAG_WINDOW_RESIZABLE);
     InitWindow(SCREEN_W, SCREEN_H, "Cipher Game, Instigate the nerves of minds.");
     SetTargetFPS(60);
     startLatex();
@@ -78,11 +79,24 @@ int main()
 
     while (!WindowShouldClose())
     {
+        // how much to stretch the game so it fits, and where it starts
+        float zoom = min((float)GetScreenWidth() / SCREEN_W, (float)GetScreenHeight() / SCREEN_H);
+        float left = (GetScreenWidth() - SCREEN_W * zoom) / 2;
+        float top = (GetScreenHeight() - SCREEN_H * zoom) / 2;
+
+        // so clicks still land on the right button
+        SetMouseOffset((int)-left, (int)-top);
+        SetMouseScale(1 / zoom, 1 / zoom);
+
         update(game);
         tidyLatexCache();
 
         BeginDrawing();
+        rlPushMatrix();
+        rlTranslatef(left, top, 0);
+        rlScalef(zoom, zoom, 1);
         draw(game);
+        rlPopMatrix();
         EndDrawing();
     }
 
@@ -91,7 +105,6 @@ int main()
     return 0;
 }
 
-// ---------------------------------------------------------------- where the buttons are
 
 Rectangle stackedButton(int i, float top) { return {490, top + i * 72, 300, 56}; }
 Rectangle menuButton(int i)               { return stackedButton(i, 300); }
@@ -108,7 +121,7 @@ Rectangle arrowButton(const Puzzle &puzzle) { return {barLeft(puzzle), 14, 40, 4
 
 Rectangle backButton() { return {490, 600, 300, 56}; } // "Main Menu" on the other screens
 
-// ---------------------------------------------------------------- reacting to the player
+
 
 void newPuzzle(Game &game, Difficulty difficulty)
 {
@@ -212,7 +225,6 @@ void update(Game &game)
     }
 }
 
-// ---------------------------------------------------------------- drawing
 
 // "1:05"
 string clockText(int seconds)

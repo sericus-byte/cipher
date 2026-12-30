@@ -13,7 +13,6 @@ int randomBetween(int low, int high)
     return uniform_int_distribution<int>(low, high)(randomEngine);
 }
 
-// ---------------------------------------------------------------- definitions
 
 // Arithmetic progression: a(n+1) - a(n) is the same for every n
 bool isArithmetic(const int v[], int count)
@@ -85,7 +84,6 @@ bool clueHolds(const Clue &clue, const int v[], int count)
     return false;
 }
 
-// ---------------------------------------------------------------- reading the grid
 
 void findCell(int size, int line, int position, int &row, int &col)
 {
@@ -137,7 +135,6 @@ bool isPuzzleSolved(const Puzzle &puzzle)
     return true;
 }
 
-// ---------------------------------------------------------------- generator
 
 // the answers of one whole line
 void readLine(const Puzzle &puzzle, int line, int values[])
@@ -325,9 +322,9 @@ bool placeOtherClues(Puzzle &puzzle)
     return true;
 }
 
-// Can the blanks be worked out one at a time? A blank can be worked out when some clue
-// has no other blank left. A congruence allows many numbers, so it only counts for a box
-// that no other clue uses.
+/* Can the blanks be worked out one at a time? A blank can be worked out when some clue
+ has no other blank left. A congruence allows many numbers, so it only counts for a box
+ that no other clue uses. */
 bool solvableStepByStep(const Puzzle &puzzle)
 {
     bool blank[MAX_GRID][MAX_GRID];
